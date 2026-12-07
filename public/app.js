@@ -66,7 +66,21 @@
     tip.classList.add('show');
   });
   document.addEventListener('scroll', () => { tip.classList.remove('show'); tipTarget = null; }, true);
-  document.addEventListener('click', () => { tip.classList.remove('show'); tipTarget = null; });
+  // Phones have no hover: tapping an (i) icon or a flagged chip shows its tip for a few seconds.
+  let tipTimer = null;
+  document.addEventListener('click', (e) => {
+    const el = e.target.closest('.tip-icon, .chip.bad, .badge, .pill');
+    clearTimeout(tipTimer);
+    if (el && el.dataset.tip && window.matchMedia('(hover: none)').matches) {
+      tipTarget = el;
+      tip.textContent = el.dataset.tip;
+      tip.classList.add('show');
+      placeTip(el);
+      tipTimer = setTimeout(() => { tip.classList.remove('show'); tipTarget = null; }, 3500);
+      return;
+    }
+    tip.classList.remove('show'); tipTarget = null;
+  });
 
   // ================= Toast =================
   function toast(msg, type = 'ok', ms = 4500) {
@@ -499,10 +513,10 @@
     sendAt.value = toLocalInput(d);
     clearError('sendAt'); updateWhenPreview();
   }));
-  $$('.seg').forEach((b) => b.addEventListener('click', () => setMode(b.dataset.mode)));
+  $$('.seg[data-mode]').forEach((b) => b.addEventListener('click', () => setMode(b.dataset.mode)));
   function setMode(m) {
     mode = m;
-    $$('.seg').forEach((s) => s.classList.toggle('active', s.dataset.mode === m));
+    $$('.seg[data-mode]').forEach((s) => s.classList.toggle('active', s.dataset.mode === m));
     $('#laterBox').classList.toggle('hidden', m !== 'later');
     const what = channel === 'whatsapp' ? 'WhatsApp' : 'email';
     $('#submitBtn').innerHTML = m === 'now' ? `${icon('send')} <span>Send ${what} now</span>` : `${icon('calendar')} <span>Schedule ${what}</span>`;
