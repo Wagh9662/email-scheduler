@@ -1,0 +1,21 @@
+{
+  "name": "email-scheduler",
+  "version": "1.0.0",
+  "description": "Schedule emails (To / CC / BCC / Subject / Attachments) to be sent at a chosen time",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "dependencies": {
+    "@whiskeysockets/baileys": "^6.7.24",
+    "dotenv": "^16.4.5",
+    "express": "^4.21.2",
+    "multer": "^2.0.0",
+    "nodemailer": "^6.9.16",
+    "pino": "^10.4.0",
+    "qrcode": "^1.5.4"
+  }
+}
