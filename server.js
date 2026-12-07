@@ -4,6 +4,7 @@ const multer = require('multer');
 const nodemailer = require('nodemailer');
 const crypto = require('crypto');
 const path = require('path');
+const fs = require('fs');
 const store = require('./store');
 const wa = require('./whatsapp');
 
@@ -255,8 +256,55 @@ async function waitOrStop(job, ms) {
   }
 }
 
+// ---------- daily email quota (Brevo free plan: 300 emails / day) ----------
+// Every recipient counts as one email, CC and BCC included.
+const MAIL_DAILY_LIMIT = Number(process.env.MAIL_DAILY_LIMIT || 300);
+const APP_TZ = process.env.APP_TIMEZONE || 'Asia/Kolkata';
+const MAIL_STATS_FILE = path.join(process.env.DATA_DIR || path.join(__dirname, 'data'), 'mail-stats.json');
+const QUOTA_WAIT_MS = 30 * 60 * 1000;
+function todayKey() {
+  try {
+    return new Intl.DateTimeFormat('en-CA', { timeZone: APP_TZ, year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
+  } catch {
+    return new Date().toISOString().slice(0, 10);
+  }
+}
+function readMailStats() {
+  try {
+    const s = JSON.parse(fs.readFileSync(MAIL_STATS_FILE, 'utf8'));
+    if (s.date === todayKey()) return s;
+  } catch { /* first run */ }
+  return { date: todayKey(), count: 0 };
+}
+function addMailSent(n) {
+  const s = readMailStats();
+  s.count += n;
+  try {
+    fs.mkdirSync(path.dirname(MAIL_STATS_FILE), { recursive: true });
+    fs.writeFileSync(MAIL_STATS_FILE, JSON.stringify(s));
+  } catch (e) {
+    console.error('[quota]', e.message);
+  }
+}
+const mailRemaining = () => Math.max(0, MAIL_DAILY_LIMIT - readMailStats().count);
+function waitForQuota(job, needed) {
+  job.status = 'pending';
+  job.sendAt = new Date(Date.now() + QUOTA_WAIT_MS).toISOString();
+  job.error = `Daily email limit reached (${MAIL_DAILY_LIMIT}/day, needs ${needed}, ${mailRemaining()} left). ` +
+    'Waiting – it continues automatically when the limit resets tomorrow.';
+}
+function usage() {
+  const s = readMailStats();
+  return {
+    email: { sentToday: s.count, dailyLimit: MAIL_DAILY_LIMIT, remaining: mailRemaining(), date: s.date, timezone: APP_TZ },
+    whatsapp: { sentToday: wa.getStatus().sentToday, dailyLimit: wa.DAILY_LIMIT, remaining: wa.remainingToday() },
+  };
+}
+
 // ---------- email sending ----------
 async function sendTogether(job) {
+  const needed = job.to.length + job.cc.length + job.bcc.length;
+  if (needed > mailRemaining()) return waitForQuota(job, needed);
   try {
     const info = await transporter.sendMail({
       from: FROM,
@@ -270,6 +318,7 @@ async function sendTogether(job) {
     job.status = 'sent';
     job.sentAt = new Date().toISOString();
     job.messageId = info.messageId;
+    addMailSent(needed);
     delete job.error;
     dropAttachmentData(job);
     console.log(`[sent] ${job.id} -> ${job.to.join(', ')}`);
@@ -319,6 +368,8 @@ async function sendOneByOne(job) {
 
     const i = job.done;
     const recipient = job.to[i];
+    const needed = isWa ? 0 : 1 + (i === 0 ? job.cc.length + job.bcc.length : 0);
+    if (!isWa && needed > mailRemaining()) return waitForQuota(job, needed);
     try {
       if (isWa) {
         const r = await wa.sendTo(recipient, job.body, attachments);
@@ -334,6 +385,7 @@ async function sendOneByOne(job) {
           [job.isHtml ? 'html' : 'text']: job.body,
           attachments,
         });
+        addMailSent(needed);
       }
       consecutiveErrors = 0;
     } catch (e) {
@@ -552,6 +604,8 @@ app.delete('/api/emails/:id', async (req, res) => {
   }
   res.json({ ok: true });
 });
+
+app.get('/api/usage', (req, res) => res.json(usage()));
 
 app.get('/api/status', async (req, res) => {
   try {
