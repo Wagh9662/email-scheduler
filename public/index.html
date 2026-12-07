@@ -179,6 +179,16 @@
 
       <!-- ===== Email only ===== -->
       <div id="emailOnly">
+      <!-- Saved templates -->
+      <div class="saved-bar">
+        <svg class="i"><use href="#i-users"/></svg>
+        <select id="savedSelect" class="input" data-tip="Pick a saved list of emails (with subject and message) to fill this form">
+          <option value="">Saved templates…</option>
+        </select>
+        <button type="button" class="btn ghost sm" id="savedUse" data-tip="Fill the form with the chosen template">Use</button>
+        <button type="button" class="btn ghost sm" id="savedSaveCurrent" data-tip="Save the current To / CC / BCC, subject and message as a template">Save as template</button>
+        <button type="button" class="btn ghost sm" id="savedManage" data-tip="Create, edit, add or remove emails, delete templates">Manage</button>
+      </div>
       <!-- From -->
       <div class="field" id="f-from">
         <div class="label-row">
@@ -367,11 +377,53 @@
   </div>
 </div>
 
+<!-- ============ SAVED TEMPLATES ============ -->
+<div class="modal hidden" id="savedModal" role="dialog" aria-modal="true" aria-labelledby="savedTitle">
+  <div class="modal-card">
+    <div class="card-head">
+      <h2 id="savedTitle"><svg class="i"><use href="#i-users"/></svg> Saved templates</h2>
+      <button type="button" class="icon-btn" id="savedClose" aria-label="Close"><svg class="i"><use href="#i-x"/></svg></button>
+    </div>
+    <div class="saved-layout">
+      <aside class="saved-side">
+        <button type="button" class="btn primary sm full-w" id="savedNew"><svg class="i"><use href="#i-users"/></svg> New template</button>
+        <input id="savedFilter" class="input" placeholder="Search templates…" />
+        <ul class="saved-list" id="savedList"></ul>
+      </aside>
+      <section class="saved-editor" id="savedEditor">
+        <div class="empty" id="savedEmpty"><svg class="i"><use href="#i-users"/></svg>Pick a template on the left, or create a new one.</div>
+        <div id="savedForm" class="hidden">
+          <label class="lbl" for="sv-name">Template name <span class="req">*</span></label>
+          <input id="sv-name" class="input" maxlength="60" placeholder="e.g. HR – Pune IT companies" />
+          <label class="lbl" for="sv-to">To <span class="muted small">(one per line, or separated by commas)</span></label>
+          <textarea id="sv-to" class="input mono" rows="6" placeholder="hr@company1.com&#10;careers@company2.com"></textarea>
+          <div class="field-msg" id="sv-to-info"></div>
+          <div class="grid-2">
+            <div><label class="lbl" for="sv-cc">CC</label><textarea id="sv-cc" class="input mono" rows="2"></textarea><div class="field-msg" id="sv-cc-info"></div></div>
+            <div><label class="lbl" for="sv-bcc">BCC</label><textarea id="sv-bcc" class="input mono" rows="2"></textarea><div class="field-msg" id="sv-bcc-info"></div></div>
+          </div>
+          <label class="lbl" for="sv-subject">Subject <span class="muted small">(optional)</span></label>
+          <input id="sv-subject" class="input" maxlength="255" />
+          <label class="lbl" for="sv-body">Message <span class="muted small">(optional)</span></label>
+          <textarea id="sv-body" class="input" rows="5"></textarea>
+          <div class="saved-actions">
+            <button type="button" class="btn ghost sm danger-btn" id="sv-delete"><svg class="i"><use href="#i-trash"/></svg> Delete</button>
+            <span class="muted small" id="sv-status"></span>
+            <button type="button" class="btn ghost sm" id="sv-use"><svg class="i"><use href="#i-copy"/></svg> Use in form</button>
+            <button type="button" class="btn primary sm" id="sv-save"><svg class="i"><use href="#i-check"/></svg> Save</button>
+          </div>
+        </div>
+      </section>
+    </div>
+  </div>
+</div>
+
 <div class="toasts" id="toasts"></div>
 
 <script src="config.js"></script>
 <script src="app.js"></script>
 <script src="template.js"></script>
 <script src="history.js"></script>
+<script src="lists.js"></script>
 </body>
 </html>

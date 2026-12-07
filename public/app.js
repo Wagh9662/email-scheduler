@@ -351,27 +351,96 @@
     try { wa = await api('/api/wa/status'); } catch (e) { wa = { status: 'error', error: e.message }; }
     renderWa();
   }
-  function renderWa() {
+  // Linking method: scan a QR (app open on a computer) or a pairing code (app open on the same phone as WhatsApp).
+  const onPhone = window.matchMedia('(hover: none) and (pointer: coarse)').matches || window.innerWidth < 700;
+  let waMethod = onPhone ? 'phone' : 'qr';
+  let pair = null; // { code, phone, at }
+  let pairBusy = false;
+  let waRenderKey = '';
+  function renderWa(force) {
     const el = $('#waState');
     $('#waLimitTxt').textContent = wa.dailyLimit || cfg.waDailyLimit || 30;
-    if (wa.status === 'connected') {
+    const linked = wa.status === 'connected';
+    const key = [wa.status, waMethod, linked ? (wa.me && wa.me.id) + wa.sentToday : '', waMethod === 'qr' ? wa.qr : '',
+      pair ? pair.code : '', pairBusy, wa.error || ''].join('|');
+    if (!force && key === waRenderKey) return; // nothing changed – don't wipe what the user is typing
+    waRenderKey = key;
+    if (linked) {
+      pair = null;
       el.innerHTML = `<div class="grow"><h4 class="wa-ok">${icon('check')} WhatsApp connected</h4>
         <p>Sending from <b>+${esc(wa.me ? wa.me.id : '')}</b>${wa.me && wa.me.name ? ' (' + esc(wa.me.name) + ')' : ''} · ${wa.sentToday}/${wa.dailyLimit} sent today</p></div>
         <button type="button" class="btn ghost sm danger-btn" id="waLogout" data-tip="Unlink this WhatsApp from the tool">${icon('logout')} Disconnect</button>`;
-    } else if (wa.status === 'qr' && wa.qr) {
-      el.innerHTML = `<img class="wa-qr" src="${wa.qr}" alt="WhatsApp QR code" />
-        <div class="grow"><h4>${icon('qr')} Scan to link WhatsApp</h4>
-        <ol><li>Open WhatsApp on your phone</li><li>Tap <b>⋮ / Settings → Linked devices</b></li><li>Tap <b>Link a device</b> and scan this code</li></ol>
-        <p style="margin-top:6px">The code refreshes automatically.</p></div>`;
-    } else if (wa.status === 'connecting') {
-      el.innerHTML = `<div class="grow"><h4>${icon('refresh')} Connecting to WhatsApp…</h4><p>This takes a few seconds.</p></div>`;
-    } else {
-      el.innerHTML = `<div class="grow"><h4>${icon('wa')} WhatsApp not linked</h4>
-        <p>${wa.error ? esc(wa.error) : 'Link your WhatsApp by scanning a QR code with your phone.'}</p></div>
-        <button type="button" class="btn wa sm" id="waConnect">${icon('qr')} Show QR code</button>`;
+      return;
     }
+    const tabs = `<div class="segmented wa-method">
+        <button type="button" class="seg ${waMethod === 'qr' ? 'active' : ''}" data-wamethod="qr" data-tip="Use when this page is open on a computer">${icon('qr')} Scan QR code</button>
+        <button type="button" class="seg ${waMethod === 'phone' ? 'active' : ''}" data-wamethod="phone" data-tip="Use when this page is open on the same phone as WhatsApp">${icon('phone')} Link with phone number</button>
+      </div>`;
+    let inner;
+    if (waMethod === 'qr') {
+      if (wa.status === 'qr' && wa.qr) {
+        inner = `<div class="wa-state-row"><img class="wa-qr" src="${wa.qr}" alt="WhatsApp QR code" />
+          <div class="grow"><h4>${icon('qr')} Scan to link WhatsApp</h4>
+          <ol><li>Open WhatsApp on your phone</li><li>Tap <b>⋮ / Settings → Linked devices</b></li><li>Tap <b>Link a device</b> and scan this code</li></ol>
+          <p style="margin-top:6px">The code refreshes automatically. On the same phone? Use <b>Link with phone number</b>.</p></div></div>`;
+      } else if (wa.status === 'connecting') {
+        inner = `<div class="grow"><h4>${icon('refresh')} Connecting to WhatsApp…</h4><p>This takes a few seconds.</p></div>`;
+      } else {
+        inner = `<div class="wa-state-row"><div class="grow"><h4>${icon('wa')} WhatsApp not linked</h4>
+          <p>${wa.error ? esc(wa.error) : 'Link your WhatsApp by scanning a QR code with your phone.'}</p></div>
+          <button type="button" class="btn wa sm" id="waConnect">${icon('qr')} Show QR code</button></div>`;
+      }
+    } else {
+      const saved = localStorage.getItem('es_wa_phone') || '';
+      inner = `<div class="grow">
+          <h4>${icon('phone')} Link with your phone number</h4>
+          <p>For when this page is open on the same phone as WhatsApp – no scanning needed.</p>
+          <div class="pair-row">
+            <input id="waPairPhone" class="input" inputmode="tel" placeholder="+91 98765 43210" value="${esc(saved)}" />
+            <button type="button" class="btn wa sm" id="waGetCode" ${pairBusy ? 'disabled' : ''}>${pairBusy ? 'Getting code…' : (pair ? 'New code' : 'Get code')}</button>
+          </div>
+          ${pair ? `<div class="pair-code">
+              <div class="code" id="waCode">${esc(pair.code)}</div>
+              <button type="button" class="btn ghost sm" id="waCopyCode">${icon('copy')} Copy</button>
+            </div>
+            <ol>
+              <li>Open <b>WhatsApp</b> on this phone</li>
+              <li>Go to <b>⋮ / Settings → Linked devices → Link a device</b></li>
+              <li>Tap <b>Link with phone number instead</b></li>
+              <li>Enter the code above. It works for a few minutes – tap <b>New code</b> if it expires.</li>
+            </ol>` : ''}
+          ${wa.error ? `<p style="color:var(--err)">${esc(wa.error)}</p>` : ''}
+        </div>`;
+    }
+    el.innerHTML = tabs + inner;
   }
   $('#waBox').addEventListener('click', async (e) => {
+    const m = e.target.closest('[data-wamethod]');
+    if (m) {
+      waMethod = m.dataset.wamethod;
+      renderWa(true);
+      if (waMethod === 'qr' && wa.status !== 'qr' && wa.status !== 'connecting') return;
+      return;
+    }
+    if (e.target.closest('#waGetCode')) {
+      const phone = $('#waPairPhone').value.trim();
+      if (!normalizePhone(phone)) { toast('Enter your WhatsApp number with country code, e.g. +91 98765 43210.', 'err'); $('#waPairPhone').focus(); return; }
+      localStorage.setItem('es_wa_phone', phone);
+      pairBusy = true; renderWa(true);
+      try {
+        const r = await api('/api/wa/pair', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ phone }) });
+        pair = { code: r.code, phone: r.phone, at: Date.now() };
+      } catch (er) {
+        toast(er.message, 'err');
+      } finally {
+        pairBusy = false; renderWa(true);
+      }
+      return;
+    }
+    if (e.target.closest('#waCopyCode') && pair) {
+      try { await navigator.clipboard.writeText(pair.code.replace('-', '')); toast('Code copied.'); } catch { toast('Copy failed – type the code manually.', 'warn'); }
+      return;
+    }
     if (e.target.closest('#waConnect')) {
       wa = { status: 'connecting' }; renderWa();
       try { wa = await api('/api/wa/connect', { method: 'POST' }); renderWa(); } catch (er) { toast(er.message, 'err'); }
@@ -926,6 +995,36 @@
     }
   }
   $('#smtpPill').addEventListener('click', checkSmtp);
+
+  // ================= Bridge for saved templates (lists.js) =================
+  window.ES = {
+    api, toast, esc, icon, isValidEmail,
+    current: () => ({
+      to: chips.to.filter((c) => c.status === 'ok').map((c) => c.email),
+      cc: chips.cc.filter((c) => c.status === 'ok').map((c) => c.email),
+      bcc: chips.bcc.filter((c) => c.status === 'ok').map((c) => c.email),
+      subject: subject.value.trim(),
+      body: body.value,
+    }),
+    hasContent: () => chips.to.length + chips.cc.length + chips.bcc.length > 0 || !!subject.value.trim() || !!body.value.trim(),
+    // how: 'replace' clears recipients first; 'add' merges (duplicates are skipped as usual)
+    apply(t, how) {
+      if (channel !== 'email') setChannel('email');
+      if (how === 'replace') {
+        chips.to = []; chips.cc = []; chips.bcc = [];
+        ['to', 'cc', 'bcc'].forEach((f) => { renderChips(f); setMsg(f, ''); clearError(f); });
+      }
+      addEmails('to', t.to || []);
+      addEmails('cc', t.cc || [], { announce: false });
+      addEmails('bcc', t.bcc || [], { announce: false });
+      if (t.subject && (how === 'replace' || !subject.value.trim())) { subject.value = t.subject; subject.dispatchEvent(new Event('input', { bubbles: true })); }
+      if (t.body && (how === 'replace' || !body.value.trim())) { body.value = t.body; body.dispatchEvent(new Event('input', { bubbles: true })); }
+      // Many recipients from a list: send one-by-one so nobody sees the others' addresses.
+      if (chips.to.length > 5) separate.checked = true;
+      updateSeparateLock(); updateSummary(); scheduleDraftSave();
+      $('#f-to').scrollIntoView({ behavior: 'smooth', block: 'center' });
+    },
+  };
 
   // ================= Boot =================
   async function boot() {

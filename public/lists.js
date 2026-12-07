@@ -1,0 +1,251 @@
+/* Saved templates: named lists of emails (+ optional subject / message).
+   Stored on the server and mirrored in this browser, so they come back even if
+   the free server restarts and forgets them. */
+(() => {
+  const $ = (s) => document.querySelector(s);
+  const LOCAL = 'es_saved_templates_v1';
+  let list = [];
+  let loaded = false;
+  let editingId = null; // null = nothing open, 'new' = unsaved new template
+  let dirty = false;
+
+  const ES = () => window.ES;
+  const esc = (s) => ES().esc(s);
+  const fmt = (d) => new Date(d).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' });
+
+  function readLocal() {
+    try { return JSON.parse(localStorage.getItem(LOCAL) || '[]'); } catch { return []; }
+  }
+  function writeLocal() {
+    try { localStorage.setItem(LOCAL, JSON.stringify(list)); } catch { /* storage full */ }
+  }
+
+  async function load() {
+    try {
+      const server = await ES().api('/api/templates');
+      const local = readLocal();
+      if (!server.length && local.length) {
+        // Server lost its file (restart/redeploy): put the browser copy back.
+        list = await ES().api('/api/templates', {
+          method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ templates: local }),
+        });
+        ES().toast(`Restored ${list.length} saved template${list.length > 1 ? 's' : ''} from this browser.`);
+      } else {
+        list = server;
+      }
+      loaded = true;
+      writeLocal();
+    } catch (e) {
+      list = readLocal(); // offline: still usable
+      loaded = true;
+    }
+    renderSelect();
+    if (!$('#savedModal').classList.contains('hidden')) renderList();
+  }
+  async function persist(next) {
+    const saved = await ES().api('/api/templates', {
+      method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ templates: next }),
+    });
+    list = saved;
+    writeLocal();
+    renderSelect();
+    renderList();
+    return saved;
+  }
+
+  // ---------- parsing / validation of the textareas ----------
+  function parseEmails(text) {
+    const raw = String(text || '').split(/[\s,;]+/).map((s) => s.trim().replace(/^[<"'(]+|[>"').]+$/g, '').toLowerCase()).filter(Boolean);
+    const seen = new Set();
+    const valid = [];
+    const invalid = [];
+    let dups = 0;
+    for (const e of raw) {
+      if (seen.has(e)) { dups++; continue; }
+      seen.add(e);
+      (ES().isValidEmail(e) ? valid : invalid).push(e);
+    }
+    return { valid, invalid, dups };
+  }
+  function info(field) {
+    const p = parseEmails($('#sv-' + field).value);
+    const el = $(`#sv-${field}-info`);
+    const parts = [];
+    if (p.valid.length || field === 'to') parts.push(`${p.valid.length} email${p.valid.length === 1 ? '' : 's'}`);
+    if (p.dups) parts.push(`${p.dups} duplicate${p.dups > 1 ? 's' : ''} will be removed`);
+    if (p.invalid.length) parts.push(`invalid: ${p.invalid.slice(0, 4).join(', ')}${p.invalid.length > 4 ? '…' : ''}`);
+    el.textContent = parts.join(' · ');
+    el.className = 'field-msg ' + (p.invalid.length ? 'err' : p.dups ? 'warn' : 'ok');
+    return p;
+  }
+
+  // ---------- compose bar ----------
+  function renderSelect() {
+    const sel = $('#savedSelect');
+    const current = sel.value;
+    sel.innerHTML = `<option value="">${list.length ? `Saved templates (${list.length})…` : 'No saved templates yet'}</option>` +
+      list.map((t) => `<option value="${esc(t.id)}">${esc(t.name)} · ${t.to.length + t.cc.length + t.bcc.length} emails</option>`).join('');
+    if (list.some((t) => t.id === current)) sel.value = current;
+  }
+  $('#savedUse').addEventListener('click', () => {
+    const t = list.find((x) => x.id === $('#savedSelect').value);
+    if (!t) { ES().toast('Choose a saved template first.', 'warn'); return; }
+    useTemplate(t);
+  });
+  $('#savedSelect').addEventListener('change', () => {
+    const t = list.find((x) => x.id === $('#savedSelect').value);
+    if (t && !ES().hasContent()) useTemplate(t); // empty form: fill straight away
+  });
+  function useTemplate(t) {
+    let how = 'replace';
+    if (ES().hasContent()) {
+      how = confirm(`Fill the form with "${t.name}"?\n\nOK = replace what's in the form\nCancel = add these emails to the current ones`) ? 'replace' : 'add';
+    }
+    ES().apply(t, how);
+    ES().toast(`"${t.name}" loaded: ${t.to.length} in To${t.cc.length ? `, ${t.cc.length} CC` : ''}${t.bcc.length ? `, ${t.bcc.length} BCC` : ''}. You can still add or remove emails before scheduling.`);
+    closeModal();
+  }
+  $('#savedSaveCurrent').addEventListener('click', async () => {
+    const cur = ES().current();
+    if (!cur.to.length && !cur.cc.length && !cur.bcc.length) { ES().toast('Add some emails to the form first.', 'warn'); return; }
+    const name = (prompt('Name for this template (e.g. "HR – Pune"):') || '').trim();
+    if (!name) return;
+    const existing = list.find((t) => t.name.toLowerCase() === name.toLowerCase());
+    if (existing && !confirm(`"${existing.name}" already exists. Replace it with the current form?`)) return;
+    const t = { id: existing ? existing.id : undefined, name, ...cur, updatedAt: new Date().toISOString() };
+    try {
+      await persist(existing ? list.map((x) => (x.id === existing.id ? t : x)) : [...list, t]);
+      ES().toast(`Saved "${name}" (${cur.to.length + cur.cc.length + cur.bcc.length} emails).`);
+    } catch (e) { ES().toast(e.message, 'err'); }
+  });
+
+  // ---------- manage modal ----------
+  const modal = $('#savedModal');
+  function openModal() {
+    modal.classList.remove('hidden');
+    document.body.style.overflow = 'hidden';
+    if (!loaded) load();
+    renderList();
+    if (!editingId && list.length) openEditor(list[0].id);
+    if (!list.length) openEditor('new');
+  }
+  function closeModal() {
+    if (dirty && !confirm('You have unsaved changes. Close anyway?')) return false;
+    dirty = false;
+    modal.classList.add('hidden');
+    document.body.style.overflow = '';
+    return true;
+  }
+  $('#savedManage').addEventListener('click', openModal);
+  $('#savedClose').addEventListener('click', closeModal);
+  modal.addEventListener('click', (e) => { if (e.target === modal) closeModal(); });
+  document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !modal.classList.contains('hidden')) closeModal(); });
+
+  function renderList() {
+    const q = $('#savedFilter').value.trim().toLowerCase();
+    const shown = list.filter((t) => !q || t.name.toLowerCase().includes(q) || t.to.some((e) => e.includes(q)));
+    $('#savedList').innerHTML = shown.length ? shown.map((t) => `
+      <li data-id="${esc(t.id)}" class="${t.id === editingId ? 'active' : ''}">
+        <div class="nm">${esc(t.name)}</div>
+        <div class="meta">${t.to.length} To${t.cc.length ? ` · ${t.cc.length} CC` : ''}${t.bcc.length ? ` · ${t.bcc.length} BCC` : ''} · ${fmt(t.updatedAt)}</div>
+      </li>`).join('') : `<li class="meta" style="cursor:default">${list.length ? 'No match.' : 'No templates yet.'}</li>`;
+  }
+  $('#savedFilter').addEventListener('input', renderList);
+  $('#savedList').addEventListener('click', (e) => {
+    const li = e.target.closest('li[data-id]');
+    if (!li || li.dataset.id === editingId) return;
+    if (dirty && !confirm('Discard unsaved changes?')) return;
+    openEditor(li.dataset.id);
+  });
+  $('#savedNew').addEventListener('click', () => {
+    if (dirty && !confirm('Discard unsaved changes?')) return;
+    openEditor('new');
+  });
+
+  function openEditor(id) {
+    editingId = id;
+    dirty = false;
+    const t = id === 'new' ? { name: '', to: [], cc: [], bcc: [], subject: '', body: '' } : list.find((x) => x.id === id);
+    if (!t) { editingId = null; return; }
+    $('#savedEmpty').classList.add('hidden');
+    $('#savedForm').classList.remove('hidden');
+    $('#sv-name').value = t.name;
+    $('#sv-to').value = t.to.join('\n');
+    $('#sv-cc').value = t.cc.join('\n');
+    $('#sv-bcc').value = t.bcc.join('\n');
+    $('#sv-subject').value = t.subject || '';
+    $('#sv-body').value = t.body || '';
+    $('#sv-delete').classList.toggle('hidden', id === 'new');
+    $('#sv-status').textContent = id === 'new' ? 'New template' : `Last saved ${fmt(t.updatedAt)}`;
+    ['to', 'cc', 'bcc'].forEach(info);
+    renderList();
+    if (id === 'new') $('#sv-name').focus();
+  }
+  ['sv-name', 'sv-to', 'sv-cc', 'sv-bcc', 'sv-subject', 'sv-body'].forEach((id) => $('#' + id).addEventListener('input', () => {
+    dirty = true;
+    $('#sv-status').textContent = 'Unsaved changes';
+    if (/^sv-(to|cc|bcc)$/.test(id)) info(id.slice(3));
+  }));
+
+  function readEditor() {
+    const name = $('#sv-name').value.trim();
+    const to = info('to');
+    const cc = info('cc');
+    const bcc = info('bcc');
+    if (!name) throw new Error('Give the template a name.');
+    if (to.invalid.length || cc.invalid.length || bcc.invalid.length) throw new Error('Fix or remove the invalid emails (shown in red).');
+    if (!to.valid.length && !cc.valid.length && !bcc.valid.length) throw new Error('Add at least one email.');
+    const clash = list.find((t) => t.name.toLowerCase() === name.toLowerCase() && t.id !== editingId);
+    if (clash) throw new Error(`Another template is already named "${clash.name}".`);
+    // Same address in two boxes: keep it in the first one only.
+    const ccOnly = cc.valid.filter((e) => !to.valid.includes(e));
+    const bccOnly = bcc.valid.filter((e) => !to.valid.includes(e) && !ccOnly.includes(e));
+    return {
+      id: editingId === 'new' ? undefined : editingId,
+      name, to: to.valid, cc: ccOnly, bcc: bccOnly,
+      subject: $('#sv-subject').value.trim(), body: $('#sv-body').value,
+      updatedAt: new Date().toISOString(),
+    };
+  }
+  $('#sv-save').addEventListener('click', async () => {
+    let t;
+    try { t = readEditor(); } catch (e) { ES().toast(e.message, 'err'); return; }
+    const btn = $('#sv-save');
+    btn.disabled = true;
+    try {
+      const next = editingId === 'new' ? [...list, t] : list.map((x) => (x.id === editingId ? t : x));
+      const saved = await persist(next);
+      const fresh = saved.find((x) => x.name.toLowerCase() === t.name.toLowerCase());
+      dirty = false;
+      openEditor(fresh.id);
+      ES().toast(`Saved "${fresh.name}" – ${fresh.to.length + fresh.cc.length + fresh.bcc.length} emails.`);
+    } catch (e) {
+      ES().toast(e.message, 'err');
+    } finally {
+      btn.disabled = false;
+    }
+  });
+  $('#sv-delete').addEventListener('click', async () => {
+    const t = list.find((x) => x.id === editingId);
+    if (!t || !confirm(`Delete "${t.name}"? This can't be undone.`)) return;
+    try {
+      await persist(list.filter((x) => x.id !== t.id));
+      dirty = false;
+      editingId = null;
+      $('#savedForm').classList.add('hidden');
+      $('#savedEmpty').classList.remove('hidden');
+      if (list.length) openEditor(list[0].id);
+      ES().toast(`Deleted "${t.name}".`);
+    } catch (e) { ES().toast(e.message, 'err'); }
+  });
+  $('#sv-use').addEventListener('click', () => {
+    let t;
+    try { t = readEditor(); } catch (e) { ES().toast(e.message, 'err'); return; }
+    if (dirty && confirm('Save your changes to this template first?')) { $('#sv-save').click(); }
+    dirty = false;
+    useTemplate(t);
+  });
+
+  // Load once the user is logged in (the job list loading means the API is reachable).
+  document.addEventListener('jobs:loaded', () => { if (!loaded) load(); }, { once: false });
+})();
