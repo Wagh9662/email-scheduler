@@ -76,14 +76,72 @@ function validateTime(body) {
   if (isNaN(sendAt.getTime())) return { error: err('sendAt', 'Choose a valid date and time.') };
   if (!sendNow && sendAt.getTime() < Date.now() - 60 * 1000) return { error: err('sendAt', 'The chosen time is in the past.') };
   if (sendAt.getTime() > Date.now() + 366 * 24 * 3600 * 1000) return { error: err('sendAt', 'Choose a time within the next year.') };
-  return { sendNow, sendAt };
+
+  const repeat = String(body.repeat || 'none');
+  if (!REPEATS.includes(repeat)) return { error: err('sendAt', 'Invalid repeat option.') };
+  let repeatUntil = null;
+  if (repeat !== 'none') {
+    if (sendNow) return { error: err('sendAt', 'Repeat works with "Schedule" – pick the first date and time.') };
+    if (body.repeatUntil) {
+      const u = new Date(body.repeatUntil);
+      if (isNaN(u.getTime())) return { error: err('sendAt', 'Choose a valid "until" date.') };
+      if (u.getTime() < sendAt.getTime()) return { error: err('sendAt', '"Until" date is before the first send.') };
+      repeatUntil = u.toISOString();
+    }
+  }
+  return { sendNow, sendAt, repeat, repeatUntil };
 }
-function baseJob(body, files, sendAt) {
+
+// ---------- repeating jobs ----------
+const REPEATS = ['none', 'daily', 'weekdays', 'weekly'];
+const MAX_OCCURRENCES = 366;
+function weekdayIn(date, tz) {
+  try {
+    return new Intl.DateTimeFormat('en-US', { weekday: 'short', timeZone: tz || 'UTC' }).format(date);
+  } catch {
+    return new Intl.DateTimeFormat('en-US', { weekday: 'short', timeZone: 'UTC' }).format(date);
+  }
+}
+function nextOccurrence(job) {
+  const day = 24 * 3600 * 1000;
+  let t = Date.parse(job.baseAt || job.sendAt) + (job.repeat === 'weekly' ? 7 * day : day);
+  if (job.repeat === 'weekdays') {
+    while (['Sat', 'Sun'].includes(weekdayIn(new Date(t), job.timezone))) t += day;
+  }
+  // If the server was asleep for a long time, skip occurrences that are already in the past.
+  while (t < Date.now() - 60 * 1000) t += job.repeat === 'weekly' ? 7 * day : day;
+  return new Date(t);
+}
+function makeNextJob(job, attachmentsCopy) {
+  if (!job.repeat || job.repeat === 'none') return null;
+  if ((job.occurrence || 1) >= MAX_OCCURRENCES) return null;
+  const next = nextOccurrence(job);
+  if (job.repeatUntil && next.getTime() > Date.parse(job.repeatUntil)) return null;
+  const { done, failedList, sentAt, messageId, error, attempts, cancelRequested, cancelledAt, ...rest } = job;
+  return {
+    ...rest,
+    id: crypto.randomUUID(),
+    seriesId: job.seriesId || job.id,
+    occurrence: (job.occurrence || 1) + 1,
+    createdAt: new Date().toISOString(),
+    sendAt: next.toISOString(),
+    baseAt: next.toISOString(),
+    status: 'pending',
+    attachments: attachmentsCopy,
+  };
+}
+
+function baseJob(body, files, t) {
+  const sendAt = t.sendAt;
   return {
     id: crypto.randomUUID(),
     timezone: String(body.timezone || '').slice(0, 64),
     createdAt: new Date().toISOString(),
     sendAt: sendAt.toISOString(),
+    baseAt: sendAt.toISOString(),
+    repeat: t.repeat || 'none',
+    repeatUntil: t.repeatUntil || null,
+    occurrence: 1,
     status: 'pending',
     attachments: files.map((f) => ({
       filename: f.originalname,
@@ -136,7 +194,7 @@ function validateEmailRequest(body, files) {
   if (t.error) return t.error;
 
   return {
-    job: { ...baseJob(body, files, t.sendAt), channel: 'email', to, cc, bcc, subject, body: text, isHtml: body.isHtml === 'true', separate },
+    job: { ...baseJob(body, files, t), channel: 'email', to, cc, bcc, subject, body: text, isHtml: body.isHtml === 'true', separate },
     sendNow: t.sendNow,
   };
 }
@@ -161,7 +219,7 @@ function validateWhatsAppRequest(body, files) {
   if (t.error) return t.error;
 
   return {
-    job: { ...baseJob(body, files, t.sendAt), channel: 'whatsapp', to: phones, cc: [], bcc: [], subject: text.split('\n')[0].slice(0, 80), body: text, separate: true },
+    job: { ...baseJob(body, files, t), channel: 'whatsapp', to: phones, cc: [], bcc: [], subject: text.split('\n')[0].slice(0, 80), body: text, separate: true },
     sendNow: t.sendNow,
   };
 }
@@ -315,10 +373,24 @@ async function processDueJobs() {
       if (!job) break;
       job.status = 'sending';
       await persist(job);
+      // Keep a copy of the attachments for the next repeat (sending clears them from this job).
+      const attachmentsCopy = (job.attachments || []).map((a) => ({ ...a }));
       if (job.separate || job.channel === 'whatsapp') await sendOneByOne(job);
       else await sendTogether(job);
       delete job.cancelRequested;
       await persist(job);
+      // A repeating job schedules its next run once this one is finished (sent or failed).
+      // Cancelling a job stops the series.
+      if (['sent', 'failed'].includes(job.status) && !job.nextId) {
+        const next = makeNextJob(job, attachmentsCopy);
+        if (next) {
+          job.nextId = next.id;
+          jobs.push(next);
+          await persist(job);
+          await persist(next);
+          console.log(`[repeat] ${job.seriesId || job.id}: next run #${next.occurrence} at ${next.sendAt}`);
+        }
+      }
     }
   } catch (e) {
     console.error('[scheduler]', e);
