@@ -296,3 +296,36 @@ html, body { overflow-x: hidden; }
 .tpl-actions { display: flex; gap: 8px; margin-top: 14px; }
 .bad-input { border-color: var(--err) !important; box-shadow: 0 0 0 3px rgba(220,38,38,.1); }
 #tplMsg { margin-top: 8px; }
+
+/* ---------- repeat ---------- */
+.repeat-row { display: grid; grid-template-columns: auto 1fr 1fr; gap: 8px 10px; align-items: center; margin-top: 10px; }
+.repeat-row .lbl { margin: 0; }
+.repeat-row #untilWrap { display: flex; align-items: center; gap: 8px; }
+.repeat-row #untilWrap.hidden { display: none; }
+.repeat-row #untilWrap .lbl { white-space: nowrap; }
+.repeat-tag { display: inline-flex; align-items: center; gap: 4px; font-size: 11px; font-weight: 600; color: var(--primary); background: var(--primary-soft); border-radius: 999px; padding: 2px 8px; margin-left: 6px; vertical-align: 2px; }
+.repeat-tag .i { width: 11px; height: 11px; }
+@media (max-width: 640px) { .repeat-row { grid-template-columns: 1fr; } }
+
+/* ---------- history modal ---------- */
+.modal { position: fixed; inset: 0; z-index: 800; background: rgba(17,24,39,.45); display: flex; align-items: center; justify-content: center; padding: 20px; }
+.modal-card { background: #fff; border-radius: 16px; width: min(1000px, 100%); max-height: calc(100vh - 40px); display: flex; flex-direction: column; padding: 20px 22px; box-shadow: 0 20px 60px rgba(0,0,0,.25); }
+.hist-stats { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; margin-bottom: 12px; }
+.hist-tools { display: grid; grid-template-columns: 1fr 160px 140px; gap: 8px; margin-bottom: 12px; }
+.hist-table-wrap { overflow: auto; border: 1px solid var(--line); border-radius: 10px; flex: 1; min-height: 160px; }
+.hist-table { width: 100%; border-collapse: collapse; font-size: 13px; }
+.hist-table th { position: sticky; top: 0; background: #f9fafb; text-align: left; font-weight: 600; color: var(--muted); padding: 9px 10px; border-bottom: 1px solid var(--line); }
+.hist-table td { padding: 8px 10px; border-bottom: 1px solid var(--line); vertical-align: top; }
+.hist-table tr:last-child td { border-bottom: 0; }
+.hist-table .nowrap { white-space: nowrap; }
+.hist-table .break { word-break: break-word; max-width: 320px; }
+.hist-foot { display: flex; justify-content: space-between; align-items: center; gap: 10px; margin-top: 12px; flex-wrap: wrap; }
+@media (max-width: 640px) {
+  .modal { padding: 0; align-items: stretch; }
+  .modal-card { border-radius: 0; max-height: 100vh; padding: 14px; }
+  .hist-tools { grid-template-columns: 1fr 1fr; }
+  .hist-tools #histSearch { grid-column: 1 / -1; }
+  .hist-table { font-size: 12px; }
+}
+
+a.btn, a.icon-btn { text-decoration: none; }

@@ -70,6 +70,7 @@
     </div>
     <div class="top-actions">
       <span id="smtpPill" class="pill" data-tip="Checking the connection to your mail server…"><span class="dot"></span><span id="smtpText">Checking…</span></span>
+      <a class="icon-btn" href="help.html" target="_blank" rel="noopener" data-tip="How it works" data-tip-pos="left"><svg class="i"><use href="#i-info"/></svg></a>
       <button class="icon-btn" id="logoutBtn" data-tip="Log out" data-tip-pos="left"><svg class="i"><use href="#i-logout"/></svg></button>
     </div>
   </header>
@@ -90,7 +91,7 @@
       <!-- ===== Job application template ===== -->
       <details class="tpl" id="tplBox">
         <summary data-tip="Fill in your details once – a professional job application message is written for you">
-          <svg class="i"><use href="#i-zap"/></svg> <b>Job application template</b> <span class="muted small">· auto-write a professional message</span>
+          <svg class="i"><use href="#i-zap"/></svg> <b>Job application template</b> <span class="muted small">· optional – or just write your own subject &amp; message below</span>
         </summary>
         <div class="tpl-body">
           <div class="grid-2">
@@ -280,6 +281,21 @@
             <button type="button" class="chip-btn" data-quick="t12">Tomorrow 12:00 PM</button>
             <button type="button" class="chip-btn" data-quick="mon9">Next Monday 9:00 AM</button>
           </div>
+          <div class="repeat-row">
+            <label class="lbl" for="repeat"><svg class="i"><use href="#i-refresh"/></svg> Repeat
+              <span class="tip-icon" data-tip="Send the same message again automatically. Cancel the next scheduled one to stop the series."><svg class="i"><use href="#i-info"/></svg></span>
+            </label>
+            <select id="repeat" class="input">
+              <option value="none">Does not repeat</option>
+              <option value="daily">Every day</option>
+              <option value="weekdays">Every weekday (Mon–Fri)</option>
+              <option value="weekly">Every week</option>
+            </select>
+            <div id="untilWrap" class="hidden">
+              <label class="lbl" for="repeatUntil">Until <span class="muted small">(optional)</span></label>
+              <input type="date" id="repeatUntil" class="input" />
+            </div>
+          </div>
           <div class="when-preview" id="whenPreview"></div>
         </div>
         <div class="field-msg" id="sendAt-msg"></div>
@@ -294,6 +310,7 @@
       <div class="card-head">
         <h2><svg class="i"><use href="#i-inbox"/></svg> Scheduled &amp; sent</h2>
         <div class="top-actions">
+          <button type="button" class="btn ghost sm" id="historyBtn" data-tip="Every email / WhatsApp sent, per recipient – search and download CSV" data-tip-pos="left"><svg class="i"><use href="#i-clock"/></svg> History</button>
           <button type="button" class="btn ghost sm danger-btn" id="stopAllBtn" data-tip="Cancel every scheduled message and stop anything sending right now" data-tip-pos="left"><svg class="i"><use href="#i-stop"/></svg> Stop all</button>
           <button type="button" class="icon-btn" id="refreshBtn" data-tip="Refresh list" data-tip-pos="left"><svg class="i"><use href="#i-refresh"/></svg></button>
         </div>
@@ -304,10 +321,41 @@
   </main>
 </div>
 
+<!-- ============ SENT HISTORY ============ -->
+<div class="modal hidden" id="histModal" role="dialog" aria-modal="true" aria-labelledby="histTitle">
+  <div class="modal-card">
+    <div class="card-head">
+      <h2 id="histTitle"><svg class="i"><use href="#i-clock"/></svg> Sent history</h2>
+      <button type="button" class="icon-btn" id="histClose" aria-label="Close"><svg class="i"><use href="#i-x"/></svg></button>
+    </div>
+    <div class="hist-stats" id="histStats"></div>
+    <div class="hist-tools">
+      <input id="histSearch" class="input" placeholder="Search email, number or subject…" />
+      <select id="histChannel" class="input"><option value="">All channels</option><option>Email</option><option>WhatsApp</option></select>
+      <select id="histStatus" class="input"><option value="">All status</option><option value="sent">Sent</option><option value="failed">Failed</option><option value="cancelled">Cancelled</option></select>
+    </div>
+    <div class="hist-table-wrap">
+      <table class="hist-table">
+        <thead><tr><th>Date</th><th></th><th>Recipient</th><th>Subject / message</th><th>Status</th></tr></thead>
+        <tbody id="histBody"></tbody>
+      </table>
+    </div>
+    <div class="hist-foot">
+      <span class="muted small" id="histMore"></span>
+      <div class="top-actions">
+        <button type="button" class="btn ghost sm danger-btn" id="histClear"><svg class="i"><use href="#i-trash"/></svg> Clear</button>
+        <button type="button" class="btn primary sm" id="histCsv"><svg class="i"><use href="#i-upload"/></svg> Download CSV</button>
+      </div>
+    </div>
+    <p class="muted small" style="margin:10px 0 0">Saved in this browser as well, so the record stays even if the server restarts.</p>
+  </div>
+</div>
+
 <div class="toasts" id="toasts"></div>
 
 <script src="config.js"></script>
 <script src="app.js"></script>
 <script src="template.js"></script>
+<script src="history.js"></script>
 </body>
 </html>

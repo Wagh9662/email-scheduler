@@ -488,6 +488,12 @@
     d.setMinutes(Math.ceil(d.getMinutes() / 5) * 5, 0, 0);
     sendAt.value = toLocalInput(d);
   }
+  const REPEAT_LABEL = { daily: 'Every day', weekdays: 'Every weekday', weekly: 'Every week' };
+  $('#repeat').addEventListener('change', () => {
+    $('#untilWrap').classList.toggle('hidden', $('#repeat').value === 'none');
+    clearError('sendAt'); updateWhenPreview();
+  });
+  $('#repeatUntil').addEventListener('input', () => { clearError('sendAt'); updateWhenPreview(); });
   function updateWhenPreview() {
     const el = $('#whenPreview');
     sendAt.min = toLocalInput(new Date());
@@ -500,7 +506,10 @@
       el.innerHTML = icon('alert') + `This time is in the past (${esc(fmtDate(d))}).`;
     } else {
       el.className = 'when-preview';
-      el.innerHTML = icon('clock') + `Sends <b>${esc(fmtDate(d))}</b> · ${fmtRel(diff)} <span class="muted small">(${esc(tz)})</span>`;
+      const rep = $('#repeat').value;
+      const until = $('#repeatUntil').value;
+      const repTxt = rep === 'none' ? '' : ` · then <b>${REPEAT_LABEL[rep].toLowerCase()}</b>${until ? ` until ${esc(new Date(until + 'T23:59').toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' }))}` : ''}`;
+      el.innerHTML = icon('clock') + `Sends <b>${esc(fmtDate(d))}</b> · ${fmtRel(diff)}${repTxt} <span class="muted small">(${esc(tz)})</span>`;
     }
   }
   sendAt.addEventListener('input', () => { clearError('sendAt'); updateWhenPreview(); });
@@ -577,6 +586,10 @@
     if (mode !== 'later') return [];
     if (!sendAt.value || isNaN(new Date(sendAt.value))) return [['sendAt', 'Choose a date and time.']];
     if (new Date(sendAt.value) - Date.now() < -60000) return [['sendAt', 'The chosen time is in the past.']];
+    const until = $('#repeatUntil').value;
+    if ($('#repeat').value !== 'none' && until && new Date(until + 'T23:59:59') < new Date(sendAt.value)) {
+      return [['sendAt', '"Until" date is before the first send.']];
+    }
     return [];
   }
   function reportErrors(errors) {
@@ -614,7 +627,13 @@
     }
     fd.set('sendNow', mode === 'now' ? 'true' : 'false');
     fd.set('timezone', tz);
-    if (mode === 'later') fd.set('sendAt', new Date(sendAt.value).toISOString());
+    if (mode === 'later') {
+      fd.set('sendAt', new Date(sendAt.value).toISOString());
+      fd.set('repeat', $('#repeat').value);
+      if ($('#repeat').value !== 'none' && $('#repeatUntil').value) {
+        fd.set('repeatUntil', new Date($('#repeatUntil').value + 'T23:59:59').toISOString());
+      }
+    }
     files.forEach((f) => fd.append('attachments', f, f.name));
 
     const btn = $('#submitBtn');
@@ -641,6 +660,7 @@
     files = []; renderFiles();
     ['subject', 'body', 'attachments', 'sendAt'].forEach((f) => { clearError(f); setMsg(f, ''); });
     if (!keepMode) setMode('later');
+    $('#repeat').value = 'none'; $('#repeatUntil').value = ''; $('#untilWrap').classList.add('hidden');
     defaultTime(); updateWhenPreview(); updateSeparateLock(); updateSummary();
   }
   $('#resetBtn').addEventListener('click', () => resetForm(false));
@@ -655,6 +675,7 @@
     if (spin) { const b = $('#refreshBtn'); b.classList.remove('spin'); void b.offsetWidth; b.classList.add('spin'); }
     try {
       jobs = await api('/api/emails');
+      document.dispatchEvent(new CustomEvent('jobs:loaded', { detail: jobs }));
       renderJobs();
     } catch (err) {
       if (!jobs.length) $('#jobs').innerHTML = `<div class="empty">${icon('alert')}${esc(err.message)}</div>`;
@@ -710,7 +731,7 @@
     return `
     <div class="job ${j.status}">
       <div class="job-head">
-        <div class="job-subj"><span class="chan ${isWa ? 'whatsapp' : 'email'}" data-tip="${isWa ? 'WhatsApp' : 'Email'}">${icon(isWa ? 'wa' : 'mail')}</span>${esc(j.subject)}</div>
+        <div class="job-subj"><span class="chan ${isWa ? 'whatsapp' : 'email'}" data-tip="${isWa ? 'WhatsApp' : 'Email'}">${icon(isWa ? 'wa' : 'mail')}</span>${esc(j.subject)}${j.repeat && j.repeat !== 'none' ? `<span class="repeat-tag" data-tip="${esc(REPEAT_LABEL[j.repeat] || '')}${j.repeatUntil ? ' until ' + esc(new Date(j.repeatUntil).toLocaleDateString()) : ''} · cancel the scheduled one to stop">${icon('refresh')}${esc(REPEAT_LABEL[j.repeat] || '')} · #${j.occurrence || 1}</span>` : ''}</div>
         <span class="badge ${j.status}">${icon(STATUS_ICON[j.status] || 'info')}${statusLabel}</span>
       </div>
       <div class="job-row" data-tip="${esc(toList.slice(0, 30).join(', ') + (toList.length > 30 ? ' …' : ''))}">${icon(isWa ? 'phone' : 'users')}<span>To: ${people(toList)}${!isWa && j.separate && total > 1 ? ' · <i>separately</i>' : ''}</span></div>

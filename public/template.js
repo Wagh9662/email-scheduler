@@ -28,93 +28,101 @@
     return [p.name, p.phone && `Phone: ${p.phone}`, p.link && p.link].filter(Boolean).join('\n');
   }
 
+  // Plain, specific wording – no filler phrases, so it reads like a person wrote it.
   function generate(p, channel, tone) {
     const name = clean(p.name);
+    const first = name.split(' ')[0];
     const role = clean(p.role);
     const skills = skillList(p.skills);
+    const main = skills.slice(0, 3);
+    const extra = skills.slice(3);
     const fresher = p.exp === 'fresher';
-    const exp = expText(p.exp);
-    const notice = fresher ? '' : noticeText(p.notice);
     const company = clean(p.company);
     const qual = clean(p.qualification);
-    const expShort = fresher ? 'Fresher' : (p.exp === '10+' ? '10+ Years' : `${p.exp === '0.5' ? '6 Months' : p.exp + (p.exp === '1' ? ' Year' : ' Years')}`);
+    const expWords = fresher ? '' : expText(p.exp).replace(/ of$/, '');
+    const expShort = fresher ? 'Fresher' : (p.exp === '10+' ? '10+ Yrs' : p.exp === '0.5' ? '6 Months' : `${p.exp} Yr${p.exp === '1' ? '' : 's'}`);
+    const join = fresher ? 'I can join immediately.' : ({ immediate: 'I can join immediately.', '15': 'My notice period is 15 days.',
+      '30': 'My notice period is 30 days.', '60': 'My notice period is 60 days.', '90': 'My notice period is 90 days.' }[p.notice] || '');
+    const contact = [p.phone, p.link].filter(Boolean);
+    const sign = (word) => [word, name, ...contact].join('\n');
+    const lines = (arr) => arr.filter((l) => l !== null && l !== undefined && l !== false).join('\n').replace(/\n{3,}/g, '\n\n').trim();
 
-    // ---------- WhatsApp: short and direct ----------
+    // ---------- WhatsApp ----------
     if (channel === 'whatsapp') {
-      const intro = fresher
-        ? `Hello, I'm ${name}${qual ? `, a ${qual} graduate` : ''} looking for ${article(role)} ${role} role.`
-        : `Hello, I'm ${name}, ${article(role)} ${role} with ${exp} experience${company ? ` (currently at ${company})` : ''}.`;
-      const lines = [
-        intro,
-        skills.length ? `Key skills: ${skills.join(', ')}.` : '',
-        `I'm interested in suitable openings at your organization. Please find my resume attached.`,
-        notice ? notice + '.' : '',
-        `Thank you!`,
-        '',
-        signature({ ...p, name: `– ${name}` }),
-      ];
-      return { subject: '', body: lines.filter((l, i) => l !== '' || i === 5).join('\n').replace(/\n{3,}/g, '\n\n') };
+      const who = fresher
+        ? `Hi, this is ${name}.${qual ? ` I've just completed my ${qual} and` : ' I'} I'm looking for my first role as ${article(role)} ${role}.`
+        : `Hi, this is ${name}. I'm ${article(role)} ${role} with ${expWords} of experience${company ? `, currently at ${company}` : ''}.`;
+      return {
+        subject: '',
+        body: lines([
+          who,
+          main.length ? `${fresher ? "I've worked with" : 'I mostly work with'} ${joinWords(skills.slice(0, 4))}.` : null,
+          '',
+          `Are you hiring for this role? I've attached my resume. ${join}`.trim(),
+          '',
+          `Thanks,\n${first}${p.phone ? '\n' + p.phone : ''}`,
+        ]),
+      };
     }
 
     // ---------- Email ----------
-    const subject = `Application for ${role} Position – ${expShort}${skills.length ? ' | ' + skills.slice(0, 3).join(', ') : ''} | ${name}`;
-    let opening;
-    let middle;
+    const subject = `${role} – ${expShort}${main.length ? ' – ' + main.join(', ') : ''} – ${name}`;
+    let intro;
+    let work;
     if (fresher) {
-      opening = `I am writing to apply for the ${role} position at your organization. ${qual ? `I have completed my ${qual} and ` : 'I '}am eager to start my career as ${article(role)} ${role}, where I can learn quickly and contribute to your team from day one.`;
-      middle = skills.length ? `During my studies and projects, I have built practical skills in ${joinWords(skills)}.` : '';
+      intro = `I'm writing to ask about ${role} openings at your company. ${qual ? `I recently completed my ${qual}, and I'm` : `I'm`} looking for my first full-time role in this area.`;
+      work = main.length ? `Through college projects and self-study I've worked with ${joinWords(main)}${extra.length ? `, and I've also used ${joinWords(extra)}` : ''}.` : null;
     } else {
-      opening = `I am writing to express my interest in the ${role} position at your organization. I have ${exp} hands-on experience as ${article(role)} ${role}${company ? `, currently working at ${company}` : ''}.`;
-      middle = skills.length ? `My key skills include:\n${skills.map((s) => '• ' + s).join('\n')}` : '';
+      intro = `I'm writing to ask about ${role} openings at your company. I have ${expWords} of experience as ${article(role)} ${role}${company ? `, and I'm currently working at ${company}` : ''}.`;
+      work = main.length ? `Most of my day-to-day work involves ${joinWords(main)}.${extra.length ? ` I'm also comfortable with ${joinWords(extra)}.` : ''}` : null;
     }
 
     let body;
     if (tone === 'short') {
-      body = [
+      body = lines([
         'Dear Hiring Manager,',
         '',
-        `I am interested in the ${role} position at your organization. ${fresher ? `I am a fresher${qual ? ` (${qual})` : ''}` : `I have ${exp} experience`}${skills.length ? ` with skills in ${joinWords(skills)}` : ''}.`,
-        notice ? notice + '.' : '',
-        'Please find my resume attached. I look forward to hearing from you.',
+        fresher
+          ? `I'm a ${qual ? qual + ' ' : ''}fresher looking for ${article(role)} ${role} role${main.length ? `, with hands-on practice in ${joinWords(main)}` : ''}.`
+          : `I'm ${article(role)} ${role} with ${expWords} of experience${main.length ? ` in ${joinWords(main)}` : ''}, and I'm looking for a new role.`,
         '',
-        'Regards,',
-        signature(p),
-      ];
+        `My resume is attached. ${join}`.trim(),
+        '',
+        sign('Regards,'),
+      ]);
     } else if (tone === 'friendly') {
-      body = [
+      body = lines([
         'Hi,',
         '',
-        `I hope you are having a great day! ${opening}`,
+        fresher
+          ? `I wanted to check if your team has any openings for ${article(role)} ${role}. ${qual ? `I've just finished my ${qual} and ` : ''}I'm keen to start my career in this field.`
+          : `I wanted to check if your team is hiring for ${article(role)} ${role}. I've been working in this role for ${expWords}${company ? `, currently at ${company}` : ''}.`,
         '',
-        middle,
-        middle ? '' : null,
-        `I enjoy solving problems, working with a team and continuously improving my skills, and I would love to bring that energy to your company.${notice ? ' ' + notice + '.' : ''}`,
+        work,
+        work ? '' : null,
+        `My resume is attached. ${join} I'd be happy to share more details or have a quick call whenever it suits you.`.replace(/\s+/g, ' ').trim(),
         '',
-        `I have attached my resume for your reference. It would be great to connect and discuss how I can help your team.`,
-        '',
-        'Thanks and regards,',
-        signature(p),
-      ];
+        sign('Thanks,'),
+      ]);
     } else {
-      body = [
+      body = lines([
         'Dear Hiring Manager,',
         '',
-        `I hope this email finds you well. ${opening}`,
+        intro,
         '',
-        middle,
-        middle ? '' : null,
-        `I am confident that my skills and dedication make me a strong fit for this role, and I am keen to contribute to your team's success.${notice ? ' ' + notice + '.' : ''}`,
+        work,
+        work ? '' : null,
+        fresher
+          ? `I pick things up quickly and I'm ready to put in the work to learn. I've attached my resume, and I'd really appreciate the chance to interview. ${join}`
+          : `I've attached my resume for your review. If my profile matches any current or upcoming openings, I'd be glad to discuss it further. ${join}`,
         '',
-        'Please find my resume attached for your review. I would welcome the opportunity to discuss how I can add value to your organization.',
-        '',
-        'Thank you for your time and consideration.',
-        '',
-        'Best regards,',
-        signature(p),
-      ];
+        sign('Thank you,'),
+      ]);
     }
-    return { subject, body: body.filter((l) => l !== null && l !== undefined).join('\n').replace(/\n{3,}/g, '\n\n').trim() };
+    return { subject, body: body.replace(/ +\n/g, '\n') };
   }
+
+  window.JobTemplate = { generate };
 
   // ---------- UI ----------
   const form = $('#tplBox');
@@ -181,5 +189,4 @@
     toggleNotice();
   });
 
-  window.JobTemplate = { generate };
 })();
