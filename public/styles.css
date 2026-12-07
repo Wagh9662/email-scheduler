@@ -278,3 +278,21 @@ textarea.input { resize: vertical; min-height: 140px; }
 
 html, body { overflow-x: hidden; }
 .card, .field, .chip-box { min-width: 0; }
+
+/* ---------- job template ---------- */
+.tpl { margin-top: 14px; border: 1px solid #c7d2fe; background: linear-gradient(180deg, #f5f7ff, #fff); border-radius: 12px; }
+.tpl summary { cursor: pointer; padding: 11px 14px; list-style: none; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.tpl summary::-webkit-details-marker { display: none; }
+.tpl summary::after { content: "▾"; margin-left: auto; color: var(--muted); transition: transform .15s; }
+.tpl[open] summary::after { transform: rotate(180deg); }
+.tpl summary .i { color: var(--primary); }
+.tpl-body { padding: 0 14px 14px; }
+.tpl-body .lbl { margin: 10px 0 5px; display: flex; }
+.tpl-body .grid-2 { gap: 10px; }
+.tpl-body select.input { appearance: auto; }
+.tone-row { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin-top: 12px; }
+.tone-row .lbl { margin: 0; }
+.tone { display: inline-flex; align-items: center; gap: 5px; font-size: 13px; cursor: pointer; }
+.tpl-actions { display: flex; gap: 8px; margin-top: 14px; }
+.bad-input { border-color: var(--err) !important; box-shadow: 0 0 0 3px rgba(220,38,38,.1); }
+#tplMsg { margin-top: 8px; }
