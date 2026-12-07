@@ -1,0 +1,255 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Email Scheduler</title>
+<link rel="icon" type="image/svg+xml" href="favicon.svg" />
+<link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+
+<!-- Icon set (inline SVG sprite) -->
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <defs>
+    <symbol id="i-mail" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="m3 7 9 6 9-6"/></symbol>
+    <symbol id="i-send" viewBox="0 0 24 24"><path d="M22 2 11 13"/><path d="M22 2 15 22l-4-9-9-4z"/></symbol>
+    <symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></symbol>
+    <symbol id="i-calendar" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="17" rx="2"/><path d="M3 9h18M8 2v4M16 2v4"/></symbol>
+    <symbol id="i-clip" viewBox="0 0 24 24"><path d="m21 11-8.5 8.5a5 5 0 0 1-7-7L14 4a3.5 3.5 0 0 1 5 5l-8.5 8.5a2 2 0 0 1-3-3L15 7"/></symbol>
+    <symbol id="i-users" viewBox="0 0 24 24"><circle cx="9" cy="8" r="4"/><path d="M2 21a7 7 0 0 1 14 0"/><path d="M16 4a4 4 0 0 1 0 8M22 21a7 7 0 0 0-4-6.3"/></symbol>
+    <symbol id="i-user" viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/></symbol>
+    <symbol id="i-eye-off" viewBox="0 0 24 24"><path d="M3 3l18 18M10.6 5.1A9.8 9.8 0 0 1 12 5c6 0 10 7 10 7a17 17 0 0 1-3.2 3.9M6.2 6.2C3.6 8 2 12 2 12s4 7 10 7a9.6 9.6 0 0 0 5-1.3"/><path d="M9.9 9.9a3 3 0 0 0 4.2 4.2"/></symbol>
+    <symbol id="i-text" viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h10"/></symbol>
+    <symbol id="i-tag" viewBox="0 0 24 24"><path d="M20.6 13.4 13.4 20.6a2 2 0 0 1-2.8 0L3 13V3h10l7.6 7.6a2 2 0 0 1 0 2.8z"/><circle cx="7.5" cy="7.5" r="1.5"/></symbol>
+    <symbol id="i-upload" viewBox="0 0 24 24"><path d="M12 16V4M7 9l5-5 5 5"/><path d="M4 16v3a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-3"/></symbol>
+    <symbol id="i-file" viewBox="0 0 24 24"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5"/></symbol>
+    <symbol id="i-x" viewBox="0 0 24 24"><path d="M18 6 6 18M6 6l12 12"/></symbol>
+    <symbol id="i-check" viewBox="0 0 24 24"><path d="M20 6 9 17l-5-5"/></symbol>
+    <symbol id="i-alert" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 8v5M12 16h.01"/></symbol>
+    <symbol id="i-info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 11v6M12 7.5h.01"/></symbol>
+    <symbol id="i-trash" viewBox="0 0 24 24"><path d="M3 6h18M8 6V4h8v2M6 6l1 15h10l1-15"/></symbol>
+    <symbol id="i-stop" viewBox="0 0 24 24"><rect x="6" y="6" width="12" height="12" rx="2"/></symbol>
+    <symbol id="i-copy" viewBox="0 0 24 24"><rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15V5a2 2 0 0 1 2-2h10"/></symbol>
+    <symbol id="i-logout" viewBox="0 0 24 24"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4M16 17l5-5-5-5M21 12H9"/></symbol>
+    <symbol id="i-lock" viewBox="0 0 24 24"><rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></symbol>
+    <symbol id="i-refresh" viewBox="0 0 24 24"><path d="M21 12a9 9 0 1 1-2.6-6.4L21 8"/><path d="M21 3v5h-5"/></symbol>
+    <symbol id="i-zap" viewBox="0 0 24 24"><path d="M13 2 3 14h9l-1 8 10-12h-9z"/></symbol>
+    <symbol id="i-inbox" viewBox="0 0 24 24"><path d="M22 12h-6l-2 3h-4l-2-3H2"/><path d="M5.5 5h13L22 12v6a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2v-6z"/></symbol>
+    <symbol id="i-wa" viewBox="0 0 24 24"><path d="M3 21l1.6-4.7A8.5 8.5 0 1 1 7.9 19.6z"/><path d="M9 8.5c0 3.5 3 6.5 6.5 6.5l1-1.5-2-1-1 1c-1.3-.5-2.5-1.7-3-3l1-1-1-2z"/></symbol>
+    <symbol id="i-phone" viewBox="0 0 24 24"><rect x="6" y="2" width="12" height="20" rx="2"/><path d="M11 18h2"/></symbol>
+    <symbol id="i-qr" viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/><path d="M14 14h3v3h-3zM20 14v.01M14 20h.01M17 17h4v4"/></symbol>
+    <symbol id="i-code"viewBox="0 0 24 24"><path d="m16 18 6-6-6-6M8 6l-6 6 6 6"/></symbol>
+  </defs>
+</svg>
+
+<!-- ============ LOGIN ============ -->
+<div id="loginView" class="login-wrap hidden">
+  <form id="loginForm" class="login-card" autocomplete="on">
+    <div class="brand-mark big"><svg class="i"><use href="#i-mail"/></svg></div>
+    <h1>Email Scheduler</h1>
+    <p class="muted">Log in to schedule and send emails.</p>
+    <label class="lbl" for="lgUser">Username</label>
+    <div class="input-icon"><svg class="i"><use href="#i-user"/></svg><input id="lgUser" name="username" autocomplete="username" required /></div>
+    <label class="lbl" for="lgPass">Password</label>
+    <div class="input-icon"><svg class="i"><use href="#i-lock"/></svg><input id="lgPass" name="password" type="password" autocomplete="current-password" required /></div>
+    <div class="field-msg" id="loginMsg"></div>
+    <button class="btn primary full" type="submit" id="loginBtn"><svg class="i"><use href="#i-lock"/></svg> Log in</button>
+  </form>
+</div>
+
+<!-- ============ APP ============ -->
+<div id="appView" class="hidden">
+  <header class="topbar">
+    <div class="brand">
+      <div class="brand-mark"><svg class="i"><use href="#i-mail"/></svg></div>
+      <div>
+        <div class="brand-name">Email Scheduler</div>
+        <div class="brand-sub">Schedule emails &amp; WhatsApp messages with attachments</div>
+      </div>
+    </div>
+    <div class="top-actions">
+      <span id="smtpPill" class="pill" data-tip="Checking the connection to your mail server…"><span class="dot"></span><span id="smtpText">Checking…</span></span>
+      <button class="icon-btn" id="logoutBtn" data-tip="Log out" data-tip-pos="left"><svg class="i"><use href="#i-logout"/></svg></button>
+    </div>
+  </header>
+
+  <main class="layout">
+    <!-- ---------- Compose ---------- -->
+    <form id="composeForm" class="card" novalidate>
+      <div class="card-head">
+        <h2><svg class="i"><use href="#i-send"/></svg> New message</h2>
+        <button type="button" class="btn ghost sm" id="resetBtn" data-tip="Clear the whole form"><svg class="i"><use href="#i-refresh"/></svg> Reset</button>
+      </div>
+
+      <div class="segmented channel-switch">
+        <button type="button" class="seg active" data-channel="email" data-tip="Send by email"><svg class="i"><use href="#i-mail"/></svg> Email</button>
+        <button type="button" class="seg" data-channel="whatsapp" data-tip="Send on WhatsApp from your own number (scan QR to link)"><svg class="i"><use href="#i-wa"/></svg> WhatsApp</button>
+      </div>
+
+      <!-- ===== WhatsApp only ===== -->
+      <div id="waOnly" class="hidden">
+        <div class="wa-box" id="waBox">
+          <div class="wa-state" id="waState">Checking WhatsApp…</div>
+        </div>
+
+        <div class="field" id="f-phones">
+          <div class="label-row">
+            <label class="lbl" for="phones-input"><svg class="i"><use href="#i-phone"/></svg> WhatsApp numbers <span class="req">*</span>
+              <span class="tip-icon" id="phoneTip" data-tip="Type a number and press Enter or comma. 10-digit numbers get +91 automatically. Use +country code for other countries. Duplicates are skipped."><svg class="i"><use href="#i-info"/></svg></span>
+            </label>
+            <div class="label-tools">
+              <span class="count" id="phones-count">0</span>
+              <label class="btn ghost xs" data-tip="Load numbers from a .csv or .txt file">
+                <svg class="i"><use href="#i-upload"/></svg> Import CSV
+                <input type="file" id="phoneCsvInput" accept=".csv,.txt" hidden />
+              </label>
+              <button type="button" class="btn ghost xs" data-clear="phones" data-tip="Remove all numbers"><svg class="i"><use href="#i-trash"/></svg></button>
+            </div>
+          </div>
+          <div class="chip-box" data-field="phones"><input id="phones-input" class="chip-input" placeholder="98765 43210" autocomplete="off" inputmode="tel" /></div>
+          <div class="field-msg" id="phones-msg"></div>
+        </div>
+        <div class="note warn-note" id="waNote">
+          <svg class="i"><use href="#i-alert"/></svg>
+          <div><b>Protect your number:</b> messages go one by one with a 20–45 second gap, max <span id="waLimitTxt">30</span> per day. Sending to many people who don't have your number saved can get it banned by WhatsApp.</div>
+        </div>
+      </div>
+
+      <!-- ===== Email only ===== -->
+      <div id="emailOnly">
+      <!-- To -->
+      <div class="field" id="f-to">
+        <div class="label-row">
+          <label class="lbl" for="to-input"><svg class="i"><use href="#i-users"/></svg> To <span class="req">*</span>
+            <span class="tip-icon" data-tip="Type an email and press Enter, comma or space. You can also paste a whole list. Duplicates are skipped automatically."><svg class="i"><use href="#i-info"/></svg></span>
+          </label>
+          <div class="label-tools">
+            <span class="count" id="to-count">0</span>
+            <label class="btn ghost xs" data-tip="Load addresses from a .csv or .txt file (all emails in the file are picked up)">
+              <svg class="i"><use href="#i-upload"/></svg> Import CSV
+              <input type="file" id="csvInput" accept=".csv,.txt" hidden />
+            </label>
+            <button type="button" class="btn ghost xs" data-clear="to" data-tip="Remove all To addresses"><svg class="i"><use href="#i-trash"/></svg></button>
+          </div>
+        </div>
+        <div class="chip-box" data-field="to"><input id="to-input" class="chip-input" placeholder="client@example.com" autocomplete="off" /></div>
+        <div class="field-msg" id="to-msg"></div>
+      </div>
+
+      <label class="switch-row" data-tip="Each person gets their own email, nobody sees other addresses. Required for more than 50 recipients.">
+        <input type="checkbox" id="separate" />
+        <span class="switch"></span>
+        <span><b>Send separately to each recipient</b> <span class="muted">· recommended for bulk</span></span>
+      </label>
+
+      <!-- CC / BCC -->
+      <div class="grid-2">
+        <div class="field" id="f-cc">
+          <div class="label-row">
+            <label class="lbl" for="cc-input"><svg class="i"><use href="#i-user"/></svg> CC
+              <span class="tip-icon" data-tip="Carbon copy: everyone can see these addresses. In separate mode CC gets one copy only."><svg class="i"><use href="#i-info"/></svg></span>
+            </label>
+            <span class="count" id="cc-count"></span>
+          </div>
+          <div class="chip-box" data-field="cc"><input id="cc-input" class="chip-input" placeholder="manager@example.com" autocomplete="off" /></div>
+          <div class="field-msg" id="cc-msg"></div>
+        </div>
+        <div class="field" id="f-bcc">
+          <div class="label-row">
+            <label class="lbl" for="bcc-input"><svg class="i"><use href="#i-eye-off"/></svg> BCC
+              <span class="tip-icon" data-tip="Blind copy: hidden from all other recipients."><svg class="i"><use href="#i-info"/></svg></span>
+            </label>
+            <span class="count" id="bcc-count"></span>
+          </div>
+          <div class="chip-box" data-field="bcc"><input id="bcc-input" class="chip-input" placeholder="archive@example.com" autocomplete="off" /></div>
+          <div class="field-msg" id="bcc-msg"></div>
+        </div>
+      </div>
+
+      <!-- Subject -->
+      <div class="field" id="f-subject">
+        <div class="label-row">
+          <label class="lbl" for="subject"><svg class="i"><use href="#i-tag"/></svg> Subject <span class="req">*</span></label>
+          <span class="count" id="subject-count">0/255</span>
+        </div>
+        <input id="subject" class="input" maxlength="255" placeholder="e.g. Monthly report – December" />
+        <div class="field-msg" id="subject-msg"></div>
+      </div>
+      </div><!-- /emailOnly -->
+
+      <!-- Message -->
+      <div class="field" id="f-body">
+        <div class="label-row">
+          <label class="lbl" for="body"><svg class="i"><use href="#i-text"/></svg> Message <span class="req">*</span></label>
+          <label class="mini-check" id="htmlToggle" data-tip="Tick if your message is HTML code (for formatted emails)">
+            <input type="checkbox" id="isHtml" /> <svg class="i"><use href="#i-code"/></svg> HTML
+          </label>
+        </div>
+        <textarea id="body" class="input" rows="7" placeholder="Write your message…"></textarea>
+        <div class="field-msg" id="body-msg"></div>
+      </div>
+
+      <!-- Attachments -->
+      <div class="field" id="f-attachments">
+        <div class="label-row">
+          <label class="lbl"><svg class="i"><use href="#i-clip"/></svg> Attachments
+            <span class="tip-icon" id="attachTip" data-tip="Up to 10 files, 10 MB in total. .exe/.bat/.js files are blocked by email providers."><svg class="i"><use href="#i-info"/></svg></span>
+          </label>
+          <span class="count" id="files-count"></span>
+        </div>
+        <div class="dropzone" id="dropzone" tabindex="0" role="button" data-tip="Click or drag files here">
+          <svg class="i lg"><use href="#i-upload"/></svg>
+          <div><b>Click to choose</b> or drag &amp; drop files</div>
+          <div class="muted small" id="dropHint">Max 10 files · 10 MB total</div>
+          <input type="file" id="fileInput" multiple hidden />
+        </div>
+        <ul class="file-list" id="fileList"></ul>
+        <div class="field-msg" id="attachments-msg"></div>
+      </div>
+
+      <!-- When -->
+      <div class="field" id="f-sendAt">
+        <label class="lbl"><svg class="i"><use href="#i-clock"/></svg> When to send</label>
+        <div class="segmented" role="tablist">
+          <button type="button" class="seg active" data-mode="later" data-tip="Pick a date and time"><svg class="i"><use href="#i-calendar"/></svg> Schedule</button>
+          <button type="button" class="seg" data-mode="now" data-tip="Send as soon as you click the button"><svg class="i"><use href="#i-zap"/></svg> Send now</button>
+        </div>
+        <div id="laterBox">
+          <input type="datetime-local" id="sendAt" class="input" />
+          <div class="quick">
+            <button type="button" class="chip-btn" data-quick="1h">In 1 hour</button>
+            <button type="button" class="chip-btn" data-quick="t10">Tomorrow 10:00 AM</button>
+            <button type="button" class="chip-btn" data-quick="t12">Tomorrow 12:00 PM</button>
+            <button type="button" class="chip-btn" data-quick="mon9">Next Monday 9:00 AM</button>
+          </div>
+          <div class="when-preview" id="whenPreview"></div>
+        </div>
+        <div class="field-msg" id="sendAt-msg"></div>
+      </div>
+
+      <div class="summary" id="summary"></div>
+      <button class="btn primary full lg" type="submit" id="submitBtn"><svg class="i"><use href="#i-calendar"/></svg> <span>Schedule email</span></button>
+    </form>
+
+    <!-- ---------- List ---------- -->
+    <section class="card list-card">
+      <div class="card-head">
+        <h2><svg class="i"><use href="#i-inbox"/></svg> Scheduled &amp; sent</h2>
+        <div class="top-actions">
+          <button type="button" class="btn ghost sm danger-btn" id="stopAllBtn" data-tip="Cancel every scheduled message and stop anything sending right now" data-tip-pos="left"><svg class="i"><use href="#i-stop"/></svg> Stop all</button>
+          <button type="button" class="icon-btn" id="refreshBtn" data-tip="Refresh list" data-tip-pos="left"><svg class="i"><use href="#i-refresh"/></svg></button>
+        </div>
+      </div>
+      <div class="tabs" id="tabs"></div>
+      <div class="jobs" id="jobs"><div class="empty">Loading…</div></div>
+    </section>
+  </main>
+</div>
+
+<div class="toasts" id="toasts"></div>
+
+<script src="config.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
