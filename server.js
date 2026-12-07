@@ -522,7 +522,7 @@ app.use((req, res, next) => {
 });
 
 app.use(express.static(path.join(__dirname, 'public')));
-app.use(express.json({ limit: '100kb' }));
+app.use(express.json({ limit: '2mb' }));
 
 // For uptime pingers (keeps free hosting awake). No login needed.
 app.get('/health', (req, res) => res.json({ ok: true, time: new Date().toISOString() }));
@@ -643,11 +643,68 @@ app.get('/api/status', async (req, res) => {
   }
 });
 
+// ---------- saved templates (named recipient lists + optional subject/message) ----------
+const TEMPLATES_FILE = path.join(process.env.DATA_DIR || path.join(__dirname, 'data'), 'templates.json');
+const MAX_TEMPLATES = 100;
+let templates = [];
+try { templates = JSON.parse(fs.readFileSync(TEMPLATES_FILE, 'utf8')); } catch { templates = []; }
+function saveTemplates() {
+  fs.mkdirSync(path.dirname(TEMPLATES_FILE), { recursive: true });
+  const tmp = TEMPLATES_FILE + '.tmp';
+  fs.writeFileSync(tmp, JSON.stringify(templates));
+  fs.renameSync(tmp, TEMPLATES_FILE);
+}
+function cleanTemplate(t, i) {
+  const where = `Template ${i + 1}`;
+  if (!t || typeof t !== 'object') throw new Error(`${where} is not valid.`);
+  const name = String(t.name || '').trim();
+  if (!name) throw new Error(`${where}: name is required.`);
+  if (name.length > 60) throw new Error(`"${name}": name is too long (max 60).`);
+  const list = (v) => [...new Set((Array.isArray(v) ? v : parseList(v)).map((e) => String(e).trim().toLowerCase()).filter(Boolean))];
+  const to = list(t.to);
+  const cc = list(t.cc).filter((e) => !to.includes(e));
+  const bcc = list(t.bcc).filter((e) => !to.includes(e) && !cc.includes(e));
+  const bad = [...to, ...cc, ...bcc].filter((e) => !isValidEmail(e));
+  if (bad.length) throw new Error(`"${name}": invalid email ${short(bad, 3)}`);
+  if (to.length + cc.length + bcc.length > MAX_RECIPIENTS) throw new Error(`"${name}": more than ${MAX_RECIPIENTS} recipients.`);
+  const subject = String(t.subject || '').slice(0, MAX_SUBJECT).replace(/[\r\n]+/g, ' ');
+  const body = String(t.body || '').slice(0, 20000);
+  return {
+    id: /^[\w-]{1,40}$/.test(String(t.id || '')) ? String(t.id) : crypto.randomUUID(),
+    name, to, cc, bcc, subject, body,
+    updatedAt: t.updatedAt && !isNaN(Date.parse(t.updatedAt)) ? new Date(t.updatedAt).toISOString() : new Date().toISOString(),
+  };
+}
+app.get('/api/templates', (req, res) => res.json(templates));
+app.put('/api/templates', (req, res) => {
+  try {
+    const incoming = (req.body && req.body.templates) || [];
+    if (!Array.isArray(incoming)) throw new Error('Expected a list of templates.');
+    if (incoming.length > MAX_TEMPLATES) throw new Error(`At most ${MAX_TEMPLATES} templates.`);
+    const cleaned = incoming.map(cleanTemplate);
+    const names = cleaned.map((t) => t.name.toLowerCase());
+    const dupName = names.find((n, i) => names.indexOf(n) !== i);
+    if (dupName) throw new Error(`Two templates are named "${dupName}". Use different names.`);
+    templates = cleaned;
+    saveTemplates();
+    res.json(templates);
+  } catch (e) {
+    res.status(400).json({ error: e.message });
+  }
+});
+
 // ---------- WhatsApp ----------
 app.get('/api/wa/status', (req, res) => res.json(wa.getStatus()));
 app.post('/api/wa/connect', async (req, res) => {
   await wa.start();
   res.json(wa.getStatus());
+});
+app.post('/api/wa/pair', async (req, res) => {
+  try {
+    res.json(await wa.pairingCode((req.body || {}).phone));
+  } catch (e) {
+    res.status(400).json({ error: e.message });
+  }
 });
 app.post('/api/wa/logout', async (req, res) => {
   await wa.logout();

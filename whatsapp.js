@@ -75,7 +75,7 @@ async function start() {
       ...(version ? { version } : {}),
       auth,
       logger: pino({ level: 'silent' }),
-      browser: Browsers.ubuntu('Email Scheduler'),
+      browser: Browsers.ubuntu('Chrome'), // a standard browser name is required for phone-number (pairing code) linking
       markOnlineOnConnect: false,
       syncFullHistory: false,
     });
@@ -118,6 +118,24 @@ async function start() {
   } finally {
     starting = false;
   }
+}
+
+// Link without scanning: WhatsApp → Linked devices → Link a device → "Link with phone number instead".
+// Needed when the app is opened on the same phone that has WhatsApp (you can't scan your own screen).
+async function pairingCode(rawPhone) {
+  const phone = normalizePhone(rawPhone);
+  if (!phone) throw new Error('Enter your WhatsApp number with country code, e.g. +91 98765 43210.');
+  if (state.status === 'connected') throw new Error('WhatsApp is already connected.');
+  if (!sock) await start();
+  // Wait until the socket is ready to link (it shows a QR first).
+  for (let i = 0; i < 40 && state.status !== 'qr'; i++) {
+    if (!sock && !starting) await start();
+    await new Promise((r) => setTimeout(r, 250));
+  }
+  if (!sock || state.status !== 'qr') throw new Error('WhatsApp is not ready yet. Try again in a few seconds.');
+  const code = await sock.requestPairingCode(phone);
+  state.pairing = { phone, code, at: Date.now() };
+  return { code: String(code).replace(/(.{4})(.{4})/, '$1-$2'), phone };
 }
 
 async function logout() {
@@ -173,6 +191,6 @@ async function sendTo(number, text, attachments) {
 }
 
 module.exports = {
-  start, autoStart, logout, getStatus, isConnected, sendTo, normalizePhone,
+  start, autoStart, logout, getStatus, isConnected, sendTo, normalizePhone, pairingCode,
   remainingToday, randomDelay, DAILY_LIMIT,
 };
