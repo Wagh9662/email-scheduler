@@ -552,6 +552,18 @@
     el.innerHTML = `${icon('info')} ${sep && n > 1
       ? `<b>${n}</b> separate emails will be sent (about ${mins} min)`
       : `<b>1</b> email to <b>${n}</b> recipient${n > 1 ? 's' : ''}`}${chips.cc.length ? ` · CC ${chips.cc.length}` : ''}${chips.bcc.length ? ` · BCC ${chips.bcc.length}` : ''}${files.length ? ` · ${files.length} attachment${files.length > 1 ? 's' : ''}` : ''}`;
+    // Quota warning: each To/CC/BCC recipient uses one email from today's limit.
+    if (usage && usage.email) {
+      const need = n + chips.cc.length + chips.bcc.length;
+      const left = usage.email.remaining;
+      const today = mode === 'now' || !sendAt.value || new Date(sendAt.value).toDateString() === new Date().toDateString();
+      el.innerHTML += `<br>${icon('mail')} Uses <b>${need}</b> of today's <b>${left}</b> remaining emails`;
+      if (today && need > left) {
+        el.innerHTML += sep && n > 1
+          ? ` · <span style="color:var(--warn)">${left} go today, the other <b>${need - left}</b> continue tomorrow automatically</span>`
+          : ` · <span style="color:var(--warn)">not enough left today – this email will wait and go tomorrow automatically</span>`;
+      }
+    }
   }
 
   // ================= Submit =================
@@ -676,6 +688,7 @@
     try {
       jobs = await api('/api/emails');
       document.dispatchEvent(new CustomEvent('jobs:loaded', { detail: jobs }));
+      loadUsage();
       renderJobs();
     } catch (err) {
       if (!jobs.length) $('#jobs').innerHTML = `<div class="empty">${icon('alert')}${esc(err.message)}</div>`;
@@ -792,6 +805,22 @@
       loadJobs();
     } catch (err) { toast(err.message, 'err'); }
   });
+
+  // ================= Daily quota (emails left today) =================
+  let usage = null;
+  async function loadUsage() {
+    try { usage = await api('/api/usage'); } catch { return; }
+    const e = usage.email;
+    const pill = $('#quotaPill');
+    const pct = e.dailyLimit ? Math.round((e.remaining / e.dailyLimit) * 100) : 0;
+    pill.className = 'pill quota' + (e.remaining === 0 ? ' out' : pct <= 15 ? ' low' : '');
+    $('#quotaText').innerHTML = `<b>${e.remaining}</b> / ${e.dailyLimit} <span class="q-long">emails left today</span><span class="q-short">left</span> <span class="quota-bar"><i style="width:${pct}%"></i></span>`;
+    pill.dataset.tip = `Emails: ${e.sentToday} sent today, ${e.remaining} of ${e.dailyLimit} left (each To/CC/BCC recipient counts as 1). ` +
+      `Resets at midnight (${e.timezone}).` +
+      (usage.whatsapp ? ` WhatsApp: ${usage.whatsapp.remaining} of ${usage.whatsapp.dailyLimit} left today.` : '') +
+      ' If the limit runs out, sending pauses and continues automatically the next day.';
+    updateSummary();
+  }
 
   // ================= SMTP status =================
   async function checkSmtp() {

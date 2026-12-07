@@ -329,3 +329,30 @@ html, body { overflow-x: hidden; }
 }
 
 a.btn, a.icon-btn { text-decoration: none; }
+
+/* ---------- quota pill ---------- */
+.pill.quota { background: var(--primary-soft); color: var(--primary); cursor: help; }
+.pill.quota .i { width: 14px; height: 14px; }
+.pill.quota.low { background: var(--warn-soft); color: var(--warn); }
+.pill.quota.out { background: var(--err-soft); color: var(--err); }
+.quota-bar { height: 4px; border-radius: 4px; background: rgba(0,0,0,.08); width: 46px; overflow: hidden; flex: none; }
+.quota-bar > i { display: block; height: 100%; background: currentColor; }
+@media (max-width: 640px) {
+  .topbar { flex-wrap: wrap; }
+  .top-actions { flex-wrap: wrap; justify-content: flex-end; }
+  .quota-bar { display: none; }
+}
+.q-short { display: none; }
+.tpl summary { position: relative; padding-right: 34px; }
+.tpl summary::after { position: absolute; right: 14px; top: 12px; }
+@media (max-width: 640px) {
+  .topbar { display: grid; grid-template-columns: 1fr auto auto; align-items: center; gap: 6px 8px; }
+  .top-actions { display: contents; }
+  #quotaPill { grid-column: 1; grid-row: 2; justify-self: start; }
+  #smtpPill { grid-column: 2 / 4; grid-row: 2; justify-self: end; padding: 6px 8px; }
+  #smtpPill #smtpText { display: none; }
+  .topbar > .brand { grid-column: 1; grid-row: 1; }
+  .topbar .icon-btn { grid-row: 1; }
+  .q-long { display: none; }
+  .q-short { display: inline; }
+}
