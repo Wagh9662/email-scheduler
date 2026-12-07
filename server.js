@@ -669,9 +669,17 @@ function cleanTemplate(t, i) {
   if (to.length + cc.length + bcc.length > MAX_RECIPIENTS) throw new Error(`"${name}": more than ${MAX_RECIPIENTS} recipients.`);
   const subject = String(t.subject || '').slice(0, MAX_SUBJECT).replace(/[\r\n]+/g, ' ');
   const body = String(t.body || '').slice(0, 20000);
+  // Optional job application details (the "Job application template" fields).
+  const JOB_FIELDS = ['name', 'role', 'exp', 'skills', 'qualification', 'company', 'notice', 'phone', 'link', 'tone'];
+  let job = null;
+  if (t.job && typeof t.job === 'object') {
+    job = {};
+    for (const f of JOB_FIELDS) job[f] = String(t.job[f] || '').slice(0, 300);
+    if (!job.name && !job.role && !job.skills) job = null;
+  }
   return {
     id: /^[\w-]{1,40}$/.test(String(t.id || '')) ? String(t.id) : crypto.randomUUID(),
-    name, to, cc, bcc, subject, body,
+    name, to, cc, bcc, subject, body, job,
     updatedAt: t.updatedAt && !isNaN(Date.parse(t.updatedAt)) ? new Date(t.updatedAt).toISOString() : new Date().toISOString(),
   };
 }
