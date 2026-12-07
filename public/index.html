@@ -82,7 +82,7 @@
     <!-- ---------- Compose ---------- -->
     <form id="composeForm" class="card" novalidate>
       <div class="card-head">
-        <h2><svg class="i"><use href="#i-send"/></svg> New message</h2>
+        <h2><svg class="i"><use href="#i-send"/></svg> New message <span class="draft-note hidden" id="draftNote" data-tip="Your form is saved in this browser, so a refresh doesn't lose it. Attachments have to be added again."><svg class="i"><use href="#i-check"/></svg>Draft saved</span></h2>
         <button type="button" class="btn ghost sm" id="resetBtn" data-tip="Clear the whole form"><svg class="i"><use href="#i-refresh"/></svg> Reset</button>
       </div>
 
@@ -179,6 +179,19 @@
 
       <!-- ===== Email only ===== -->
       <div id="emailOnly">
+      <!-- From -->
+      <div class="field" id="f-from">
+        <div class="label-row">
+          <label class="lbl" for="fromName"><svg class="i"><use href="#i-user"/></svg> From
+            <span class="tip-icon" data-tip="The name and address people see. Only addresses verified in Brevo can be used – ask the admin to add more."><svg class="i"><use href="#i-info"/></svg></span>
+          </label>
+        </div>
+        <div class="from-row">
+          <input id="fromName" class="input" maxlength="70" placeholder="Sender name, e.g. Rahul Wagh" autocomplete="name" />
+          <select id="fromEmail" class="input"></select>
+        </div>
+        <div class="field-msg" id="from-msg"></div>
+      </div>
       <!-- To -->
       <div class="field" id="f-to">
         <div class="label-row">

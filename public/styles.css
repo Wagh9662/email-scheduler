@@ -356,3 +356,9 @@ a.btn, a.icon-btn { text-decoration: none; }
   .q-long { display: none; }
   .q-short { display: inline; }
 }
+
+/* ---------- from + draft ---------- */
+.from-row { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+@media (max-width: 640px) { .from-row { grid-template-columns: 1fr; } }
+.draft-note { font-size: 12px; color: var(--muted); display: inline-flex; align-items: center; gap: 5px; margin-left: 8px; }
+.draft-note .i { width: 13px; height: 13px; color: var(--ok); }

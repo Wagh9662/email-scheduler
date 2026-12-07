@@ -636,6 +636,9 @@
       fd.set('subject', subject.value.trim());
       fd.set('isHtml', $('#isHtml').checked ? 'true' : 'false');
       fd.set('separate', separate.checked ? 'true' : 'false');
+      fd.set('fromName', $('#fromName').value.trim());
+      fd.set('fromEmail', $('#fromEmail').value);
+      localStorage.setItem('es_from', JSON.stringify({ name: $('#fromName').value.trim(), email: $('#fromEmail').value }));
     }
     fd.set('sendNow', mode === 'now' ? 'true' : 'false');
     fd.set('timezone', tz);
@@ -665,6 +668,7 @@
   });
 
   function resetForm(keepMode) {
+    draftPaused = true;
     chips.to = []; chips.cc = []; chips.bcc = []; chips.phones = [];
     ['to', 'cc', 'bcc', 'phones'].forEach((f) => { $(`#${f}-input`).value = ''; renderChips(f); setMsg(f, ''); clearError(f); });
     subject.value = ''; body.value = ''; $('#isHtml').checked = false; separate.checked = false;
@@ -674,8 +678,90 @@
     if (!keepMode) setMode('later');
     $('#repeat').value = 'none'; $('#repeatUntil').value = ''; $('#untilWrap').classList.add('hidden');
     defaultTime(); updateWhenPreview(); updateSeparateLock(); updateSummary();
+    clearError('from');
+    draftPaused = false;
+    clearDraft();
   }
   $('#resetBtn').addEventListener('click', () => resetForm(false));
+
+  // ================= Sender (From) =================
+  function setupSenders() {
+    const sel = $('#fromEmail');
+    const list = cfg.senders && cfg.senders.length ? cfg.senders : [];
+    sel.innerHTML = list.map((e) => `<option value="${esc(e)}">${esc(e)}</option>`).join('');
+    sel.disabled = list.length <= 1;
+    sel.dataset.tip = list.length <= 1
+      ? 'To send from another address, verify it in Brevo and add it to MAIL_SENDERS on the server.'
+      : 'Choose which verified address the email comes from.';
+    let saved = {};
+    try { saved = JSON.parse(localStorage.getItem('es_from') || '{}'); } catch { /* ignore */ }
+    $('#fromName').value = saved.name !== undefined ? saved.name : (cfg.defaultSenderName || '');
+    if (saved.email && list.includes(saved.email)) sel.value = saved.email;
+  }
+  $('#fromName').addEventListener('input', () => {
+    clearError('from');
+    if (/[<>"@]/.test($('#fromName').value)) setError('from', 'Sender name cannot contain < > " or @.');
+  });
+
+  // ================= Draft (survives page refresh) =================
+  const DRAFT_KEY = 'es_draft_v1';
+  let draftPaused = false;
+  let draftTimer = null;
+  function readDraft() {
+    try { return JSON.parse(localStorage.getItem(DRAFT_KEY) || 'null'); } catch { return null; }
+  }
+  function clearDraft() {
+    clearTimeout(draftTimer);
+    localStorage.removeItem(DRAFT_KEY);
+    $('#draftNote').classList.add('hidden');
+  }
+  function saveDraft() {
+    if (draftPaused) return;
+    const d = {
+      channel,
+      to: chips.to.map((c) => c.email), cc: chips.cc.map((c) => c.email), bcc: chips.bcc.map((c) => c.email),
+      phones: chips.phones.map((c) => c.label || c.email),
+      subject: subject.value, body: body.value, isHtml: $('#isHtml').checked, separate: separate.checked,
+      mode, sendAt: sendAt.value, repeat: $('#repeat').value, repeatUntil: $('#repeatUntil').value,
+      savedAt: Date.now(),
+    };
+    const empty = !d.to.length && !d.cc.length && !d.bcc.length && !d.phones.length && !d.subject.trim() && !d.body.trim();
+    if (empty) { clearDraft(); return; }
+    try { localStorage.setItem(DRAFT_KEY, JSON.stringify(d)); } catch { return; }
+    $('#draftNote').classList.remove('hidden');
+  }
+  function scheduleDraftSave() {
+    if (draftPaused) return;
+    clearTimeout(draftTimer);
+    draftTimer = setTimeout(saveDraft, 400);
+  }
+  $('#composeForm').addEventListener('input', scheduleDraftSave);
+  $('#composeForm').addEventListener('change', scheduleDraftSave);
+  $('#composeForm').addEventListener('click', (e) => { if (e.target.closest('.chip, [data-quick], .seg, [data-clear]')) scheduleDraftSave(); });
+  function applyDraft(d) {
+    if (!d) return;
+    draftPaused = true;
+    if (d.channel === 'whatsapp') setChannel('whatsapp');
+    addEmails('to', d.to || [], { announce: false });
+    addEmails('cc', d.cc || [], { announce: false });
+    addEmails('bcc', d.bcc || [], { announce: false });
+    addEmails('phones', d.phones || [], { announce: false });
+    subject.value = d.subject || ''; subject.dispatchEvent(new Event('input'));
+    body.value = d.body || '';
+    $('#isHtml').checked = !!d.isHtml;
+    if (d.mode === 'now') setMode('now');
+    if (d.sendAt && new Date(d.sendAt) > new Date()) sendAt.value = d.sendAt;
+    if (d.repeat && d.repeat !== 'none') {
+      $('#repeat').value = d.repeat;
+      $('#untilWrap').classList.remove('hidden');
+      $('#repeatUntil').value = d.repeatUntil || '';
+    }
+    separate.checked = !!d.separate;
+    updateSeparateLock(); updateWhenPreview(); updateSummary();
+    draftPaused = false;
+    saveDraft();
+    toast('Your unsent draft was restored. Add attachments again if you had any.', 'warn', 6000);
+  }
 
   // ================= Jobs list =================
   let jobs = [];
@@ -846,7 +932,10 @@
     try { cfg = { ...cfg, ...(await api('/api/config')) }; } catch (err) { toast(err.message, 'err', 8000); }
     $('#dropHint').textContent = `Max ${cfg.maxFiles} files · ${cfg.maxTotalMB} MB total`;
     $('#attachTip').dataset.tip = `Up to ${cfg.maxFiles} files, ${cfg.maxTotalMB} MB in total. .exe/.bat/.js files are blocked by email providers.`;
+    setupSenders();
+    const draft = readDraft();
     resetForm(false);
+    applyDraft(draft);
     if (cfg.authEnabled && !token) showLogin(); else showApp();
   }
   boot();
