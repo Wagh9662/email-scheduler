@@ -34,6 +34,25 @@ const transporter = nodemailer.createTransport({
 });
 const FROM = process.env.MAIL_FROM || process.env.SMTP_USER;
 
+// ---------- senders ----------
+// MAIL_FROM = default sender, e.g. "Rahul Wagh <rahul@gmail.com>".
+// MAIL_SENDERS = extra sender addresses (comma separated). Each one must be verified
+// in Brevo (Senders, Domains & Dedicated IPs) or Brevo will refuse to send.
+function parseAddress(s) {
+  const m = String(s || '').match(/^\s*"?([^"<]*?)"?\s*<\s*([^>]+)\s*>\s*$/);
+  if (m) return { name: m[1].trim(), email: m[2].trim().toLowerCase() };
+  return { name: '', email: String(s || '').trim().toLowerCase() };
+}
+const DEFAULT_SENDER = parseAddress(FROM);
+const SENDERS = [DEFAULT_SENDER.email]
+  .concat(String(process.env.MAIL_SENDERS || '').split(',').map((e) => e.trim().toLowerCase()))
+  .filter((e, i, a) => e && a.indexOf(e) === i);
+function fromFor(job) {
+  const email = job.fromEmail && SENDERS.includes(job.fromEmail) ? job.fromEmail : DEFAULT_SENDER.email;
+  const name = job.fromName !== undefined ? job.fromName : DEFAULT_SENDER.name;
+  return name ? { name, address: email } : email;
+}
+
 // ---------- validation helpers (same rules as public/app.js) ----------
 const EMAIL_RE = /^[A-Za-z0-9!#$%&'*+/=?^_`{|}~-]+(?:\.[A-Za-z0-9!#$%&'*+/=?^_`{|}~-]+)*@(?:[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?\.)+[A-Za-z]{2,24}$/;
 function isValidEmail(e) {
@@ -177,6 +196,12 @@ function validateEmailRequest(body, files) {
   const total = to.length + cc.length + bcc.length;
   if (total > MAX_RECIPIENTS) return err('to', `Too many recipients (${total}). Maximum is ${MAX_RECIPIENTS}.`);
   const separate = body.separate === 'true';
+
+  const fromEmail = String(body.fromEmail || DEFAULT_SENDER.email).trim().toLowerCase();
+  if (!SENDERS.includes(fromEmail)) return err('from', `"${fromEmail}" is not a verified sender. Allowed: ${SENDERS.join(', ')}`);
+  const fromName = body.fromName === undefined ? DEFAULT_SENDER.name : String(body.fromName).trim();
+  if (fromName.length > 70) return err('from', 'Sender name is too long (max 70 characters).');
+  if (/[<>"\r\n@]/.test(fromName)) return err('from', 'Sender name cannot contain < > " @ or line breaks.');
   if (!separate && total > MAX_TOGETHER) {
     return err('to', `More than ${MAX_TOGETHER} recipients: turn on "Send separately to each recipient".`);
   }
@@ -195,7 +220,7 @@ function validateEmailRequest(body, files) {
   if (t.error) return t.error;
 
   return {
-    job: { ...baseJob(body, files, t), channel: 'email', to, cc, bcc, subject, body: text, isHtml: body.isHtml === 'true', separate },
+    job: { ...baseJob(body, files, t), channel: 'email', to, cc, bcc, subject, body: text, isHtml: body.isHtml === 'true', separate, fromName, fromEmail },
     sendNow: t.sendNow,
   };
 }
@@ -307,7 +332,7 @@ async function sendTogether(job) {
   if (needed > mailRemaining()) return waitForQuota(job, needed);
   try {
     const info = await transporter.sendMail({
-      from: FROM,
+      from: fromFor(job),
       to: job.to,
       cc: job.cc.length ? job.cc : undefined,
       bcc: job.bcc.length ? job.bcc : undefined,
@@ -376,7 +401,7 @@ async function sendOneByOne(job) {
         if (!r.ok) job.failedList.push({ email: '+' + recipient, error: r.error });
       } else {
         await transporter.sendMail({
-          from: FROM,
+          from: fromFor(job),
           to: recipient,
           // CC / BCC get one copy only (with the first email), not one per recipient.
           cc: i === 0 && job.cc.length ? job.cc : undefined,
@@ -507,6 +532,8 @@ app.get('/api/config', (req, res) => {
     authEnabled: AUTH_ENABLED, maxFiles: MAX_FILES, maxTotalMB: MAX_TOTAL_MB, maxRecipients: MAX_RECIPIENTS,
     maxTogether: MAX_TOGETHER, waMaxPerJob: WA_MAX_PER_JOB, waDailyLimit: wa.DAILY_LIMIT,
     waDefaultCountryCode: process.env.WA_DEFAULT_COUNTRY_CODE || '91',
+    senders: SENDERS,
+    defaultSenderName: DEFAULT_SENDER.name,
   });
 });
 
