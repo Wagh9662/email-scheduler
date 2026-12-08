@@ -56,7 +56,7 @@
   const PRESETS = {
     gmail: { host: 'smtp.gmail.com', port: '465', secure: 'ssl', help: 'Gmail: turn on 2-Step Verification and use an <b>App Password</b> (myaccount.google.com/apppasswords), not your normal password.' },
     outlook: { host: 'smtp.office365.com', port: '587', secure: 'starttls', help: 'Outlook / Microsoft 365: use your full email as username. Your admin may need to allow SMTP AUTH.' },
-    brevo: { host: 'smtp-relay.brevo.com', port: '587', secure: 'starttls', help: 'Brevo: username and SMTP key are under SMTP &amp; API. Use port 2525 if 587 is blocked.' },
+    brevo: { host: 'smtp-relay.brevo.com', port: '2525', secure: 'auto', help: 'Brevo (free, 300 emails a day): username and SMTP key are under SMTP &amp; API. Verify your sender address there first.' },
     zoho: { host: 'smtp.zoho.in', port: '465', secure: 'ssl', help: 'Zoho: use an app-specific password if two-factor sign-in is on.' },
   };
   const FIELD_INPUTS = { host: 'cfgHost', port: 'cfgPort', user: 'cfgUser', pass: 'cfgPass', fromEmail: 'cfgFrom' };
@@ -95,6 +95,12 @@
   async function openSettings() {
     clearFieldErrors(settingsForm);
     showFormMessage(settingsMsg, '');
+    const blocked = ES().getConfig().smtpBlockedPorts || [];
+    const note = $('#cfgPortNote');
+    note.classList.toggle('hidden', !blocked.length);
+    note.textContent = blocked.length
+      ? `This server cannot send through ports ${blocked.join(', ')}, so Gmail, Outlook and Zoho SMTP will not work here. Use Brevo (free, 300 a day) or another provider that offers port 2525.`
+      : '';
     openModal(settingsModal);
     try {
       fillSettings(await ES().api('/api/settings'));

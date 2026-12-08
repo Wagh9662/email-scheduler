@@ -33,6 +33,8 @@ module.exports = {
 
   // Custom SMTP: only these ports, never private / internal addresses (stops SSRF through the "SMTP host" box).
   SMTP_ALLOWED_PORTS: [25, 465, 587, 2525],
+  // Ports the host blocks for outgoing mail (Render's free plan blocks 25, 465 and 587). Comma separated.
+  SMTP_BLOCKED_PORTS: String(process.env.SMTP_BLOCKED_PORTS ?? (process.env.RENDER ? '25,465,587' : '')).split(',').map(Number).filter(Boolean),
   // Local testing only (a fake SMTP on this PC). Ignored in production.
   ALLOW_PRIVATE_SMTP_FOR_TESTS: process.env.ALLOW_PRIVATE_SMTP_FOR_TESTS === 'true' && !(process.env.NODE_ENV === 'production' || process.env.RENDER),
 

@@ -50,7 +50,7 @@ router.post('/settings/test', limits.smtpTest, async (req, res) => {
     await mailer.testSmtp(smtp, sendTo);
     res.json({ ok: true, message: sendTo ? `Connected. A test email was sent to ${sendTo}.` : 'Connected successfully.' });
   } catch (error) {
-    const { field, message } = mailer.explainSmtpError(error);
+    const { field, message } = mailer.explainSmtpError(error, body.smtp);
     res.status(400).json({ error: message, field });
   }
 });

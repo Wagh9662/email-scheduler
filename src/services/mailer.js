@@ -82,8 +82,12 @@ async function buildCustomTransport(smtp, pass) {
 
 // Tests settings without saving them. Optionally sends a short test email to `sendTo`.
 // Turns low-level SMTP/network errors into a plain sentence and the form field it is about.
-function explainSmtpError(error) {
+function explainSmtpError(error, smtp = {}) {
   const code = String((error && (error.code || error.responseCode)) || '');
+  const port = Number(smtp.port);
+  if (config.SMTP_BLOCKED_PORTS.includes(port) && ['ETIMEDOUT', 'ECONNECTION', 'ESOCKET', 'ECONNREFUSED'].includes(code)) {
+    return { field: 'port', message: `This server cannot use port ${port}: the hosting provider blocks it. Use a provider that offers port 2525 (Brevo, SendGrid, Mailgun, SMTP2GO).` };
+  }
   const known = {
     EDNS: ['host', 'Host not found. Check the SMTP host name.'],
     ENOTFOUND: ['host', 'Host not found. Check the SMTP host name.'],

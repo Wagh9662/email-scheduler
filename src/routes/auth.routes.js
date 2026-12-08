@@ -16,6 +16,7 @@ router.get('/config', (req, res) => {
     maxTogether: config.MAX_TOGETHER, waMaxPerJob: config.WA_MAX_PER_JOB, waDailyLimit: wa.DAILY_LIMIT,
     waDefaultCountryCode: process.env.WA_DEFAULT_COUNTRY_CODE || '91',
     passwordRules: auth.PASSWORD_RULES.map(({ id, label }) => ({ id, label })),
+    smtpBlockedPorts: config.SMTP_BLOCKED_PORTS,
   });
 });
 

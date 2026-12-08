@@ -487,3 +487,4 @@ a.btn, a.icon-btn { text-decoration: none; }
   .modal-foot .spacer { display: none; }
 }
 @media (max-width: 640px) { .topbar .user-menu { grid-row: 1; grid-column: 3; } }
+#cfgPortNote { margin: 8px 0 4px; padding: 9px 12px; border-radius: 10px; background: #fff7ed; border: 1px solid #fed7aa; color: #9a3412; line-height: 1.45; }
