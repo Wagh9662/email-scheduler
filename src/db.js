@@ -361,8 +361,8 @@ async function jobPostReminders(userIds, { interviewFrom, interviewTo, followUpB
 }
 // Distinct company names of a user's posts (for matching HR senders to companies), ONE query.
 const jobPostCompanies = (userId) => collection(JOB_POSTS).distinct('company', { userId });
-// Users that still have posts saved before Phase 3 scoring (no seniority field at all), ONE query.
-const usersWithOldJobPosts = () => collection(JOB_POSTS).distinct('userId', { seniority: { $exists: false } });
+// Users with posts scored by an older matcher version (or never by Phase 3): one distinct query.
+const usersWithOldJobPosts = (version) => collection(JOB_POSTS).distinct('userId', { scoreVersion: { $ne: version } });
 const deleteOldJobPosts = (before) => collection(JOB_POSTS).deleteMany({ receivedAt: { $lt: before }, status: { $in: ['new', 'ignored'] } });
 
 // Daily send counters older than this many days are no longer shown anywhere; drops them with one call.

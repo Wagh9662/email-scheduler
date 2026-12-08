@@ -48,6 +48,11 @@ const SALARY_HINT = /(₹|\brs\b|\binr\b|lpa|\blacs?\b|\blakhs?\b|\d\s*l\b|\d\s*
 const MONTHLY = /(month|\bpm\b|p\.m\b|\/mo\b|\bmo\b)/;
 const LAKHS = /(lpa|\blacs?\b|\blakhs?\b|\d\s*l\b)/;
 
+// Raise this whenever scoring or salary/seniority reading changes: saved posts with an older version are
+// rescored once at the next server start (see jobfinder upgradeOldPosts).
+const SCORE_VERSION = 2;
+const MONTHLY_LOOKS_YEARLY = 200000; // rupees: a "monthly" amount this big is really a yearly one
+
 // Salary text -> { min, max } in lakhs per annum, or null when it cannot be read.
 // "₹28,000 a month" -> 3.36; "₹53,500 - ₹96,300 a year" -> 0.54-0.96; "3-6.5 Lacs PA" -> 3-6.5; "45k per month" -> 5.4.
 function salaryLpa(text) {
@@ -58,7 +63,9 @@ function salaryLpa(text) {
   const monthly = MONTHLY.test(raw);
   const toLpa = (amount) => {
     if (LAKHS.test(raw)) return monthly ? amount * 12 : amount;
-    if (monthly) return (amount * 12) / 100000;
+    // Portals often label yearly pay "a month" ("₹2,00,000 - ₹4,80,000 a month"): ₹2 lakh or more per month
+    // is not realistic for these jobs, so such a number is read as yearly.
+    if (monthly) return amount >= MONTHLY_LOOKS_YEARLY ? amount / 100000 : (amount * 12) / 100000;
     if (/(year|annum|\bpa\b|p\.a|\bctc\b)/.test(raw)) return amount / 100000;
     return amount >= 100000 ? amount / 100000 : (amount * 12) / 100000; // no period given: small amounts are monthly
   };
@@ -185,4 +192,4 @@ function scoreJob(job, profile) {
   return { score: Math.max(0, Math.min(100, score)), matched, reasons, excluded: false, scam, ...facts };
 }
 
-module.exports = { scoreJob, keywordsFromResume, salaryLpa, seniorityOf, jobFacts, SKILLS, SYNONYM_GROUPS };
+module.exports = { scoreJob, keywordsFromResume, salaryLpa, seniorityOf, jobFacts, SKILLS, SYNONYM_GROUPS, SCORE_VERSION };

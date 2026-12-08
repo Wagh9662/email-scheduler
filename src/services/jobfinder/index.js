@@ -10,7 +10,7 @@ const mailbox = require('./mailbox');
 const hrContacts = require('../hrContacts');
 const documents = require('../documents');
 const { parseAlert } = require('./parsers');
-const { scoreJob } = require('./matcher');
+const { scoreJob, SCORE_VERSION } = require('./matcher');
 const { addToLearning } = require('./learning');
 const { str } = require('../../lib/validate');
 const { companyKey } = require('../../lib/hrEmail');
@@ -80,7 +80,10 @@ const groupKeyOf = (job) => `${String(job.title || '').toLowerCase().replace(/[^
 // Everything scoring adds to a post.
 const scoreFields = (job, profile) => {
   const r = scoreJob(job, profile);
-  return { score: r.score, matched: r.matched, reasons: r.reasons, scam: r.scam, excluded: r.excluded, salaryLpa: r.salaryLpa, seniority: r.seniority, groupKey: groupKeyOf(job) };
+  return {
+    score: r.score, matched: r.matched, reasons: r.reasons, scam: r.scam, excluded: r.excluded,
+    salaryLpa: r.salaryLpa, seniority: r.seniority, groupKey: groupKeyOf(job), scoreVersion: SCORE_VERSION,
+  };
 };
 
 function toPosts(uid, alerts, profile) {
@@ -233,11 +236,11 @@ async function rescore(uid) {
   return posts.length;
 }
 
-// One-time upgrade of posts saved before Phase 3 (no seniority / salaryLpa / groupKey, old scores): rescores
-// each such user, one at a time with a short pause (small server). Rescore always writes seniority (null when
-// unknown), so upgraded posts never match again and later starts find nothing to do.
+// Upgrade of posts scored by an older matcher (SCORE_VERSION in matcher.js): rescores each such user, one at a
+// time with a short pause (small server). Rescore writes the current scoreVersion, so later starts find nothing
+// to do until the version is raised again.
 async function upgradeOldPosts({ pauseMs = 2000 } = {}) {
-  const userIds = await db.usersWithOldJobPosts();
+  const userIds = await db.usersWithOldJobPosts(SCORE_VERSION);
   let postCount = 0;
   for (const [index, uid] of userIds.entries()) {
     if (index) await new Promise((resolve) => setTimeout(resolve, pauseMs));

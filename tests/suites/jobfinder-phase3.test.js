@@ -17,6 +17,10 @@ const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 function matcherTests() {
   const salaryCases = [
     ['₹28,000 a month', { min: 3.36, max: 3.36 }],
+    // seen live on Indeed: yearly pay labelled "a month"
+    ['₹2,00,000 - ₹4,80,000 a month', { min: 2, max: 4.8 }],
+    ['₹40,000 - ₹6,00,000 a month', { min: 4.8, max: 6 }],
+    ['₹1,00,000 - ₹1,25,000 a month', { min: 12, max: 15 }],
     ['₹53,500 - ₹96,300 a year', { min: 0.54, max: 0.96 }],
     ['3-6.5 Lacs PA', { min: 3, max: 6.5 }],
     ['Up to ₹28,000 a month', { min: 3.36, max: 3.36 }],
