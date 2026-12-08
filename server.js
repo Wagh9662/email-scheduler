@@ -20,7 +20,7 @@ async function main() {
   server.headersTimeout = 65000;
   await scheduler.start();
   watchdog.start(scheduler.isRunning);
-  wa.autoStart();
+  wa.autoStart().catch((error) => console.error('[whatsapp] auto start failed:', error.message));
 }
 
 main().catch((error) => {

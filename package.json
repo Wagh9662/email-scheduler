@@ -4,7 +4,8 @@
   "description": "Multi-user email & WhatsApp scheduler with attachments",
   "main": "server.js",
   "scripts": {
-    "start": "node --max-old-space-size=384 server.js"
+    "start": "node --max-old-space-size=384 server.js",
+    "release": "node scripts/release.js"
   },
   "engines": {
     "node": ">=20"

@@ -11,6 +11,7 @@ const C = Object.freeze({
   DAILY_USAGE: 'daily_usage',
 });
 const ATTACHMENTS = 'attachments';
+const WA_AUTH = 'wa_auth'; // WhatsApp login keys per user (survive restarts; not kept in memory)
 const CACHED = Object.values(C);
 
 let mongoDb = null;
@@ -60,11 +61,12 @@ async function init() {
   const client = new MongoClient(process.env.MONGODB_URI, { serverSelectionTimeoutMS: 20000, maxPoolSize: 50 });
   await client.connect();
   mongoDb = client.db(process.env.MONGODB_DB || 'email_scheduler');
-  await Promise.all([...CACHED, ATTACHMENTS].map((name) => collection(name).createIndex({ id: 1 }, { unique: true })));
+  await Promise.all([...CACHED, ATTACHMENTS, WA_AUTH].map((name) => collection(name).createIndex({ id: 1 }, { unique: true })));
   await Promise.all([
     collection(C.JOBS).createIndex({ userId: 1, status: 1 }),
     collection(C.USERS).createIndex({ email: 1 }),
     collection(C.DAILY_USAGE).createIndex({ date: 1 }),
+    collection(WA_AUTH).createIndex({ uid: 1, key: 1 }),
   ]);
   const loaded = await Promise.all(CACHED.map((name) => collection(name).find({}, { projection: { _id: 0 } }).toArray()));
   const toUpgrade = await Promise.all(CACHED.map(async (name, index) => {
@@ -128,6 +130,28 @@ async function delFiles(ids) {
   await collection(ATTACHMENTS).deleteMany({ id: { $in: ids.map(String) } });
 }
 
+// ---------- WhatsApp login keys (one document per key; values are JSON text written by Baileys) ----------
+const waDocId = (uid, key) => `${uid}:${key}`;
+// Reads several keys of one user with ONE database call. Returns Map(key -> JSON text).
+async function getWaAuth(uid, keys) {
+  if (!keys.length) return new Map();
+  const docs = await collection(WA_AUTH).find({ id: { $in: keys.map((key) => waDocId(uid, key)) } }).toArray();
+  return new Map(docs.map((doc) => [doc.key, doc.data]));
+}
+// Saves and deletes several keys with ONE database call. entries: [key, JSON text or null to delete].
+async function setWaAuth(uid, entries) {
+  if (!entries.length) return;
+  const updatedAt = new Date();
+  await collection(WA_AUTH).bulkWrite(entries.map(([key, data]) => {
+    const id = waDocId(uid, key);
+    return data == null
+      ? { deleteOne: { filter: { id } } }
+      : { replaceOne: { filter: { id }, replacement: { id, uid, key, data, updatedAt }, upsert: true } };
+  }), { ordered: false });
+}
+const clearWaAuth = (uid) => collection(WA_AUTH).deleteMany({ uid });
+const linkedWaUsers = () => collection(WA_AUTH).distinct('uid', { key: 'creds' });
+
 // Removes everything in the connected database (used only by the automated tests on the test database).
 async function dropDatabaseForTests() {
   if (!/_test$/.test(mongoDb.databaseName)) throw new Error('Refusing to drop a non-test database.');
@@ -135,5 +159,6 @@ async function dropDatabaseForTests() {
 }
 
 module.exports = {
-  C, init, all, get, find, put, putMany, del, delMany, putFile, getFiles, delFiles, dropDatabaseForTests,
+  C, init, all, get, find, put, putMany, del, delMany, putFile, getFiles, delFiles,
+  getWaAuth, setWaAuth, clearWaAuth, linkedWaUsers, dropDatabaseForTests,
 };

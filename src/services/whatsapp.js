@@ -2,21 +2,16 @@
 // Every user of the app links their OWN WhatsApp: one session per user id.
 // This is NOT the official WhatsApp Business API: sending many messages to people
 // who do not know you can get the number banned. The limits below keep the volume low.
-const fs = require('fs');
-const path = require('path');
 const QRCode = require('qrcode');
 const pino = require('pino');
 const db = require('../db');
+const { useMongoAuthState } = require('./waAuthState');
 const {
   default: makeWASocket,
-  useMultiFileAuthState,
   DisconnectReason,
   fetchLatestBaileysVersion,
   Browsers,
 } = require('@whiskeysockets/baileys');
-
-const DATA_DIR = process.env.DATA_DIR || path.join(__dirname, '..', '..', 'data');
-const AUTH_ROOT = path.join(DATA_DIR, 'wa-auth');
 
 const DAILY_LIMIT = Number(process.env.WA_DAILY_LIMIT || 30);
 const MIN_DELAY = Number(process.env.WA_MIN_DELAY_SEC || 20) * 1000;
@@ -25,7 +20,6 @@ const DEFAULT_CC = String(process.env.WA_DEFAULT_COUNTRY_CODE || '91');
 const MAX_SESSIONS = Number(process.env.WA_MAX_SESSIONS || 10); // free servers have little memory
 
 const safeId = (uid) => String(uid || '').replace(/[^\w-]/g, '').slice(0, 64) || 'admin';
-const authDir = (uid) => path.join(AUTH_ROOT, safeId(uid));
 
 // uid -> { sock, starting, state }
 const sessions = new Map();
@@ -76,8 +70,7 @@ async function start(uid) {
   }
   s.starting = true;
   try {
-    fs.mkdirSync(authDir(uid), { recursive: true });
-    const { state: auth, saveCreds } = await useMultiFileAuthState(authDir(uid));
+    const { state: auth, saveCreds } = await useMongoAuthState(safeId(uid)); // login keys live in MongoDB
     let version;
     try { ({ version } = await fetchLatestBaileysVersion()); } catch { /* use the built-in version */ }
     s.state.status = 'connecting';
@@ -111,7 +104,7 @@ async function start(uid) {
         s.sock = null;
         s.state.qr = s.state.qrDataUrl = null;
         if (code === DisconnectReason.loggedOut) {
-          fs.rmSync(authDir(uid), { recursive: true, force: true });
+          await db.clearWaAuth(safeId(uid));
           s.state.status = 'disconnected';
           s.state.me = null;
           s.state.error = 'Logged out from the phone. Link WhatsApp again.';
@@ -135,7 +128,7 @@ async function logout(uid) {
   const s = session(uid);
   try { if (s.sock) await s.sock.logout(); } catch { /* ignore */ }
   s.sock = null;
-  fs.rmSync(authDir(uid), { recursive: true, force: true });
+  await db.clearWaAuth(safeId(uid));
   Object.assign(s.state, { status: 'disconnected', qr: null, qrDataUrl: null, me: null, error: null });
 }
 
@@ -156,22 +149,11 @@ async function pairingCode(uid, rawPhone) {
   return { code: String(code).replace(/(.{4})(.{4})/, '$1-$2'), phone };
 }
 
-// Reconnect every user who linked WhatsApp before (after a server restart).
-function autoStart() {
-  // Older versions kept a single session directly in wa-auth/: move it to the admin's folder.
-  const legacy = path.join(AUTH_ROOT, 'creds.json');
-  if (fs.existsSync(legacy)) {
-    const target = authDir('admin');
-    fs.mkdirSync(target, { recursive: true });
-    for (const f of fs.readdirSync(AUTH_ROOT)) {
-      const p = path.join(AUTH_ROOT, f);
-      if (fs.statSync(p).isFile()) fs.renameSync(p, path.join(target, f));
-    }
-  }
-  if (!fs.existsSync(AUTH_ROOT)) return;
-  for (const id of fs.readdirSync(AUTH_ROOT)) {
-    if (fs.existsSync(path.join(AUTH_ROOT, id, 'creds.json'))) start(id);
-  }
+// Reconnect every user who linked WhatsApp before (after a server restart or redeploy).
+async function autoStart() {
+  const uids = await db.linkedWaUsers();
+  uids.slice(0, MAX_SESSIONS).forEach((uid) => start(uid));
+  if (uids.length) console.log(`[whatsapp] reconnecting ${Math.min(uids.length, MAX_SESSIONS)} linked account(s)`);
 }
 
 function getStatus(uid) {

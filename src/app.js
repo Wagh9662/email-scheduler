@@ -18,7 +18,14 @@ function createApp() {
   app.use(security.httpsOnly);
   app.use(security.securityHeaders);
   app.use(security.cors);
-  app.use(express.static(config.PUBLIC_DIR, { index: 'index.html', maxAge: '1h' }));
+  // Pages, the service worker and version.json are always re-checked, so a new release shows up at once;
+  // css/js/icons may be cached because their links carry a version (?v=...).
+  const ALWAYS_FRESH = /.(html|json|webmanifest)$|sw.js$/;
+  app.use(express.static(config.PUBLIC_DIR, {
+    index: 'index.html',
+    maxAge: '1h',
+    setHeaders: (res, filePath) => { if (ALWAYS_FRESH.test(filePath)) res.setHeader('Cache-Control', 'no-cache'); },
+  }));
   app.use(express.json({ limit: '1mb' }));
 
   // Keeps free hosting awake (pinged by cron-job.org). No sign-in, no data.

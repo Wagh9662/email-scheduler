@@ -19,8 +19,9 @@ src/
   app.js               Express app: security middleware and routes
   middleware/          HTTPS, security headers, CORS, rate limits, upload limits, auth
   routes/              auth, emails, templates, account (settings/password/usage), whatsapp, admin
-  services/            mailer, jobs, scheduler, whatsapp, watchdog
+  services/            mailer, jobs, scheduler, whatsapp (+ waAuthState: WhatsApp logins kept in MongoDB), watchdog
   lib/                 input validation, SMTP host safety check
+scripts/release.js     stamps a new version before a deploy
 public/                the web app (also served by Vercel)
   index.html, help.html, sw.js, manifest.webmanifest
   css/  js/  assets/icons/
@@ -45,7 +46,15 @@ Open http://localhost:3000. Log in as the admin (`APP_USER` / `APP_PASSWORD`), o
 4. In MongoDB Atlas **Network Access**, allow only Render's outbound IP addresses. You find them under the Render service → **Connect → Outbound**.
 5. The free plan sleeps when idle. Create a job on cron-job.org that opens `https://<your-app>.onrender.com/health` every 5 minutes, so scheduled messages go out on time.
 
-**Frontend on Vercel:** deploy the `public/` folder. `public/js/config.js` points the page at the Render URL. Put the Vercel URL in `ALLOWED_ORIGINS`.
+**Frontend on Vercel:** run `npm run release` first (it stamps a new version so open apps show *New version available*), then deploy the `public/` folder. `public/js/config.js` points the page at the Render URL. Put the Vercel URL in `ALLOWED_ORIGINS`.
+
+## Admin login
+
+The super admin logs in with `APP_USER` (an email address works) and `APP_PASSWORD`. After logging in, the admin can change the password under **Change password**. To reset a forgotten admin password, set a new `APP_PASSWORD` on Render: the new value replaces the old one.
+
+## Updates
+
+Every deploy should start with `npm run release`. It updates `public/version.json` and the version links. The web app, the installed app and the Android app check this file every few minutes and when the user returns to the app. If a newer version is live, they show an **Update now** prompt.
 
 ## Limits and safety
 

@@ -3,6 +3,7 @@
 <head>
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
+<meta name="app-version" content="2026.12.08-1046" />
 <title>Email Scheduler</title>
 <link rel="icon" type="image/svg+xml" href="favicon.svg" />
 <link rel="manifest" href="manifest.webmanifest" />
@@ -11,7 +12,7 @@
 <meta name="mobile-web-app-capable" content="yes" />
 <meta name="apple-mobile-web-app-capable" content="yes" />
 <meta name="apple-mobile-web-app-title" content="Scheduler" />
-<link rel="stylesheet" href="css/styles.css?v=9" />
+<link rel="stylesheet" href="css/styles.css?v=2026.12.08-1046" />
 </head>
 <body>
 
@@ -55,6 +56,17 @@
 
 <!-- ============ LOGIN ============ -->
 <div id="loginView" class="login-wrap hidden">
+  <aside class="login-hero" aria-hidden="true">
+    <div class="hero-brand"><span class="brand-mark"><svg class="i"><use href="#i-mail"/></svg></span> Email Scheduler</div>
+    <h2>Send the right message<br />at the right time.</h2>
+    <p>Write once, pick a time, and let it go out on its own – to one person or five hundred.</p>
+    <ul class="hero-points">
+      <li><svg class="i"><use href="#i-calendar"/></svg><span><b>Scheduled &amp; repeating</b> emails with attachments</span></li>
+      <li><svg class="i"><use href="#i-users"/></svg><span><b>Bulk sends</b> – everyone gets their own copy</span></li>
+      <li><svg class="i"><use href="#i-wa"/></svg><span><b>WhatsApp</b> from your own number</span></li>
+      <li><svg class="i"><use href="#i-lock"/></svg><span><b>Your own mail account</b>, password kept encrypted</span></li>
+    </ul>
+  </aside>
   <div class="login-card">
     <div class="brand-mark big"><svg class="i"><use href="#i-mail"/></svg></div>
     <h1>Email Scheduler</h1>
@@ -593,12 +605,13 @@
 
 <div class="toasts" id="toasts"></div>
 
-<script src="js/config.js?v=9"></script>
-<script src="js/ui.js?v=9"></script>
-<script src="js/app.js?v=9"></script>
-<script src="js/template.js?v=9"></script>
-<script src="js/history.js?v=9"></script>
-<script src="js/lists.js?v=9"></script>
-<script src="js/account.js?v=9"></script>
+<script src="js/config.js?v=2026.12.08-1046"></script>
+<script src="js/ui.js?v=2026.12.08-1046"></script>
+<script src="js/app.js?v=2026.12.08-1046"></script>
+<script src="js/template.js?v=2026.12.08-1046"></script>
+<script src="js/history.js?v=2026.12.08-1046"></script>
+<script src="js/lists.js?v=2026.12.08-1046"></script>
+<script src="js/account.js?v=2026.12.08-1046"></script>
+<script src="js/update.js?v=2026.12.08-1046"></script>
 </body>
 </html>

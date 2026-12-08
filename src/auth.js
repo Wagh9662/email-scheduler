@@ -6,6 +6,9 @@ const { isValidEmail, hasUnsafeHeaderChars } = require('./lib/validate');
 
 const APP_USER = process.env.APP_USER || 'admin';
 const APP_PASSWORD = process.env.APP_PASSWORD || '';
+// Fingerprint of APP_PASSWORD: a password the admin changed in the app is used only while APP_PASSWORD stays the same,
+// so changing APP_PASSWORD on the server is how the admin password gets reset.
+const ENV_PASSWORD_MARK = crypto.createHash('sha256').update(`admin-password:${APP_PASSWORD}`).digest('hex');
 const SECRET = process.env.SESSION_SECRET || crypto.createHash('sha256').update(`es:${APP_USER}:${APP_PASSWORD}`).digest('hex');
 const ADMIN_ID = 'admin';
 
@@ -76,7 +79,7 @@ function adminUser() {
   return {
     id: ADMIN_ID, role: 'superadmin', active: true, allowDefault: true,
     name: stored.name || nameFromMail || 'Admin', email: stored.email || APP_USER,
-    passHash: stored.passHash || null, createdAt: stored.createdAt || null, lastLoginAt: stored.lastLoginAt || null,
+    passHash: stored.passHash && stored.passwordSetFor === ENV_PASSWORD_MARK ? stored.passHash : null, createdAt: stored.createdAt || null, lastLoginAt: stored.lastLoginAt || null,
   };
 }
 const getUser = (id) => (id === ADMIN_ID ? adminUser() : db.get(db.C.USERS, id));
@@ -141,6 +144,7 @@ async function changeOwnPassword(user, currentPassword, newPassword) {
   checkPasswordStrength(newPassword);
   const record = user.id === ADMIN_ID ? { ...(db.get(db.C.USERS, ADMIN_ID) || { id: ADMIN_ID, createdAt: new Date().toISOString() }) } : user;
   record.passHash = hashPassword(newPassword);
+  if (user.id === ADMIN_ID) record.passwordSetFor = ENV_PASSWORD_MARK;
   record.passwordChangedAt = new Date().toISOString(); // older sign-in tokens stop working
   await db.put(db.C.USERS, record);
 }
