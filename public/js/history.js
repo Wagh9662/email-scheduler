@@ -111,12 +111,8 @@
   }
 
   const modal = $('#histModal');
-  function open() { modal.classList.remove('hidden'); document.body.style.overflow = 'hidden'; render(); $('#histSearch').focus(); }
-  function close() { modal.classList.add('hidden'); document.body.style.overflow = ''; }
-  $('#historyBtn').addEventListener('click', open);
-  $('#histClose').addEventListener('click', close);
-  modal.addEventListener('click', (e) => { if (e.target === modal) close(); });
-  document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !modal.classList.contains('hidden')) close(); });
+  $('#historyBtn').addEventListener('click', () => { render(); window.UI.openModal(modal); });
+  $('#histClose').setAttribute('data-close', '');
   ['histSearch', 'histChannel', 'histStatus'].forEach((id) => $('#' + id).addEventListener('input', render));
   $('#histCsv').addEventListener('click', csv);
   $('#histClear').addEventListener('click', () => {

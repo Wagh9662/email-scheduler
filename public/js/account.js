@@ -1,0 +1,312 @@
+/* Account features: user menu, Email configuration, Change password and the Admin panel. */
+(() => {
+  const $ = (selector, root = document) => root.querySelector(selector);
+  const $$ = (selector, root = document) => [...root.querySelectorAll(selector)];
+  const { esc, icon, openModal, closeModal, setFieldError, clearFieldErrors, showFormMessage, formatDate, debounce } = window.UI;
+  const ES = () => window.ES;
+  const jsonRequest = (method, body) => ({ method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+
+  // ================= user menu =================
+  const chip = $('#userChip');
+  const dropdown = $('#userDropdown');
+  function setMenuOpen(open) {
+    dropdown.classList.toggle('hidden', !open);
+    chip.setAttribute('aria-expanded', String(open));
+  }
+  chip.addEventListener('click', (event) => { event.stopPropagation(); setMenuOpen(dropdown.classList.contains('hidden')); });
+  document.addEventListener('click', (event) => { if (!event.target.closest('#userMenu')) setMenuOpen(false); });
+  document.addEventListener('keydown', (event) => { if (event.key === 'Escape') setMenuOpen(false); });
+
+  const MENU_ACTIONS = {
+    settings: () => openSettings(),
+    password: () => openPassword(),
+    admin: () => openAdmin(),
+    logout: () => ES().logout(),
+  };
+  dropdown.addEventListener('click', (event) => {
+    const item = event.target.closest('[data-menu]');
+    if (!item) return;
+    setMenuOpen(false);
+    MENU_ACTIONS[item.dataset.menu]();
+  });
+  $('#setupBannerBtn').addEventListener('click', () => openSettings());
+
+  // Runs whenever the signed-in account is (re)loaded.
+  document.addEventListener('es:me', (event) => {
+    const { user, emailConfigured } = event.detail;
+    const isAdmin = user.role === 'superadmin';
+    $('#userAvatar').textContent = (user.name || user.email || '?').trim().charAt(0).toUpperCase();
+    $('#userName').textContent = user.name || user.email;
+    $('#userRole').classList.toggle('hidden', !isAdmin);
+    $('#menuName').textContent = user.name || '';
+    $('#menuEmail').textContent = user.email || '';
+    $('#menuAdmin').classList.toggle('hidden', !isAdmin);
+    $('#setupBanner').classList.toggle('hidden', !!emailConfigured);
+    // New accounts: open Email configuration once, automatically.
+    if (!emailConfigured && localStorage.getItem('es_setup_prompted') !== user.id) {
+      localStorage.setItem('es_setup_prompted', user.id);
+      setTimeout(openSettings, 400);
+    }
+  });
+
+  // ================= Email configuration =================
+  const settingsModal = $('#settingsModal');
+  const settingsForm = $('#settingsForm');
+  const settingsMsg = $('#settingsMsg');
+  const PRESETS = {
+    gmail: { host: 'smtp.gmail.com', port: '465', secure: 'ssl', help: 'Gmail: turn on 2-Step Verification and use an <b>App Password</b> (myaccount.google.com/apppasswords), not your normal password.' },
+    outlook: { host: 'smtp.office365.com', port: '587', secure: 'starttls', help: 'Outlook / Microsoft 365: use your full email as username. Your admin may need to allow SMTP AUTH.' },
+    brevo: { host: 'smtp-relay.brevo.com', port: '587', secure: 'starttls', help: 'Brevo: username and SMTP key are under SMTP &amp; API. Use port 2525 if 587 is blocked.' },
+    zoho: { host: 'smtp.zoho.in', port: '465', secure: 'ssl', help: 'Zoho: use an app-specific password if two-factor sign-in is on.' },
+  };
+  const FIELD_INPUTS = { host: 'cfgHost', port: 'cfgPort', user: 'cfgUser', pass: 'cfgPass', fromEmail: 'cfgFrom' };
+  let settingsData = null;
+
+  const selectedMode = () => ($('input[name=cfgMode]:checked') || {}).value || 'custom';
+  function applyMode() {
+    $('#customBox').classList.toggle('hidden', selectedMode() !== 'custom');
+    $('#cfgTest').classList.toggle('hidden', selectedMode() !== 'custom');
+    $('#cfgSendTest').classList.toggle('hidden', selectedMode() !== 'custom');
+  }
+  $$('input[name=cfgMode]').forEach((radio) => radio.addEventListener('change', () => { applyMode(); clearFieldErrors(settingsForm); }));
+
+  function fillSettings(data) {
+    settingsData = data;
+    const smtp = data.smtp || {};
+    $('#cfgHost').value = smtp.host || '';
+    $('#cfgUser').value = smtp.user || '';
+    $('#cfgPass').value = '';
+    $('#cfgPass').placeholder = smtp.hasPassword ? '•••••• saved' : '';
+    $('#cfgPort').value = String(smtp.port || 587);
+    $('#cfgSecure').value = smtp.secure || 'auto';
+    $('#cfgFrom').value = smtp.fromEmail || '';
+    $('#cfgName').value = smtp.fromName || '';
+    $('#cfgLimit').value = data.dailyLimit || 500;
+    const defaultRadio = $('input[name=cfgMode][value=default]');
+    defaultRadio.disabled = !data.canUseDefault;
+    $('#modeDefaultRow').classList.toggle('disabled', !data.canUseDefault);
+    $('#modeDefaultNote').textContent = data.canUseDefault
+      ? (data.defaultFrom ? `(sends from ${data.defaultFrom})` : '')
+      : '(Only the admin can allow this)';
+    $(`input[name=cfgMode][value=${data.mode === 'default' && data.canUseDefault ? 'default' : 'custom'}]`).checked = true;
+    applyMode();
+  }
+
+  async function openSettings() {
+    clearFieldErrors(settingsForm);
+    showFormMessage(settingsMsg, '');
+    openModal(settingsModal);
+    try {
+      fillSettings(await ES().api('/api/settings'));
+    } catch (err) {
+      showFormMessage(settingsMsg, err.message);
+    }
+  }
+
+  $$('[data-preset]').forEach((button) => button.addEventListener('click', () => {
+    const preset = PRESETS[button.dataset.preset];
+    $('#cfgHost').value = preset.host;
+    $('#cfgPort').value = preset.port;
+    $('#cfgSecure').value = preset.secure;
+    $('#cfgHelp').innerHTML = preset.help; // fixed text from PRESETS above, never user input
+    clearFieldErrors(settingsForm);
+  }));
+  $('#cfgPort').addEventListener('change', () => {
+    const port = $('#cfgPort').value;
+    if (port === '465') $('#cfgSecure').value = 'ssl';
+    else if (port === '587') $('#cfgSecure').value = 'starttls';
+  });
+
+  // Reads and checks the form. Returns null (and marks fields) when something is missing.
+  function readSmtpForm() {
+    clearFieldErrors(settingsForm);
+    const smtp = {
+      host: $('#cfgHost').value.trim().toLowerCase(),
+      port: Number($('#cfgPort').value),
+      secure: $('#cfgSecure').value,
+      user: $('#cfgUser').value.trim(),
+      pass: $('#cfgPass').value,
+      fromEmail: $('#cfgFrom').value.trim().toLowerCase(),
+      fromName: $('#cfgName').value.trim(),
+    };
+    const hasSavedPassword = settingsData && settingsData.smtp && settingsData.smtp.hasPassword;
+    const problems = [];
+    if (!/^([a-z0-9-]+\.)+[a-z]{2,}$|^\d{1,3}(\.\d{1,3}){3}$/.test(smtp.host)) problems.push(['cfgHost', 'Enter a host name like smtp.gmail.com']);
+    if (!smtp.user) problems.push(['cfgUser', 'SMTP username is required.']);
+    if (!smtp.pass && !hasSavedPassword) problems.push(['cfgPass', 'SMTP password is required.']);
+    if (!ES().isValidEmail(smtp.fromEmail)) problems.push(['cfgFrom', 'Enter a valid email address.']);
+    if (/[<>"@\r\n]/.test(smtp.fromName)) problems.push(['cfgName', 'Name cannot contain < > " or @.']);
+    const limit = Number($('#cfgLimit').value);
+    if (!Number.isInteger(limit) || limit < 1 || limit > 2000) problems.push(['cfgLimit', 'Between 1 and 2000.']);
+    problems.forEach(([field, message]) => setFieldError(field, message));
+    return problems.length ? null : { smtp, dailyLimit: limit };
+  }
+  // The server says which field an error is about; mark that box, otherwise show it under the form.
+  function showSettingsError(err) {
+    const inputId = err.data && FIELD_INPUTS[err.data.field];
+    if (inputId) { showFormMessage(settingsMsg, ''); setFieldError(inputId, err.message); } else showFormMessage(settingsMsg, err.message);
+  }
+
+  async function runSettingsAction(button, work) {
+    showFormMessage(settingsMsg, '');
+    button.disabled = true;
+    try { await work(); } catch (err) { showSettingsError(err); } finally { button.disabled = false; }
+  }
+  async function testSettings(sendTest) {
+    const form = readSmtpForm();
+    if (!form) return;
+    const result = await ES().api('/api/settings/test', jsonRequest('POST', { smtp: form.smtp, sendTest }));
+    showFormMessage(settingsMsg, result.message || (sendTest ? 'Test email sent.' : 'Connection works.'), 'ok');
+  }
+  $('#cfgTest').addEventListener('click', () => runSettingsAction($('#cfgTest'), () => testSettings(false)));
+  $('#cfgSendTest').addEventListener('click', () => runSettingsAction($('#cfgSendTest'), () => testSettings(true)));
+  settingsForm.addEventListener('submit', (event) => {
+    event.preventDefault();
+    runSettingsAction($('#cfgSave'), async () => {
+      const mode = selectedMode();
+      let payload = { mode };
+      if (mode === 'custom') {
+        const form = readSmtpForm();
+        if (!form) return;
+        payload = { mode, ...form };
+      }
+      fillSettings(await ES().api('/api/settings', jsonRequest('PUT', payload)));
+      ES().toast('Email configuration saved.');
+      closeModal(settingsModal, true);
+      await ES().refreshMe();
+    });
+  });
+
+  // ================= Change password =================
+  const passwordModal = $('#passwordModal');
+  const passwordForm = $('#passwordForm');
+  const passwordMsg = $('#passwordMsg');
+  const refreshPasswordRules = window.UI.mountPasswordChecklist($('#pwRules'), $('#pwNew'));
+
+  function openPassword() {
+    const me = ES().getMe();
+    passwordForm.reset();
+    clearFieldErrors(passwordForm);
+    showFormMessage(passwordMsg, '');
+    $('#pwUser').value = me && me.user ? me.user.email : '';
+    refreshPasswordRules();
+    openModal(passwordModal);
+  }
+  passwordForm.addEventListener('submit', async (event) => {
+    event.preventDefault();
+    clearFieldErrors(passwordForm);
+    showFormMessage(passwordMsg, '');
+    const currentPassword = $('#pwCurrent').value;
+    const newPassword = $('#pwNew').value;
+    const problems = [];
+    if (!currentPassword) problems.push(['pwCurrent', 'Enter your current password.']);
+    if (window.UI.unmetRules(newPassword).length) problems.push(['pwNew', 'Meet all the rules below.']);
+    else if (newPassword === currentPassword) problems.push(['pwNew', 'Choose a password different from the current one.']);
+    if (newPassword !== $('#pwConfirm').value) problems.push(['pwConfirm', 'Passwords do not match.']);
+    if (problems.length) { problems.forEach(([field, message]) => setFieldError(field, message)); return; }
+    const button = $('#pwSave');
+    button.disabled = true;
+    try {
+      const result = await ES().api('/api/account/password', jsonRequest('POST', { currentPassword, newPassword }));
+      if (result.token) ES().setToken(result.token);
+      closeModal(passwordModal, true);
+      passwordForm.reset();
+      ES().toast('Password changed. Other devices will need to sign in again.');
+    } catch (err) {
+      if (/current/i.test(err.message)) setFieldError('pwCurrent', err.message);
+      else showFormMessage(passwordMsg, err.message);
+    } finally {
+      button.disabled = false;
+    }
+  });
+
+  // ================= Admin panel (super admin only) =================
+  const adminModal = $('#adminModal');
+  const adminState = { search: '', status: 'all', page: 1, pages: 1, pageSize: 20 };
+  let adminRequest = 0;
+
+  function openAdmin() {
+    const me = ES().getMe();
+    if (!me || me.user.role !== 'superadmin') return;
+    openModal(adminModal);
+    loadUsers();
+  }
+
+  async function loadUsers() {
+    const requestId = ++adminRequest; // ignore answers to older searches
+    const query = new URLSearchParams({ search: adminState.search, status: adminState.status, page: String(adminState.page), pageSize: String(adminState.pageSize) });
+    $('#adminBody').innerHTML = `<tr><td colspan="10" class="empty">Loading…</td></tr>`;
+    try {
+      const data = await ES().api(`/api/admin/users?${query}`);
+      if (requestId !== adminRequest) return;
+      Object.assign(adminState, { page: data.page, pages: data.pages });
+      renderUsers(data);
+    } catch (err) {
+      if (requestId === adminRequest) $('#adminBody').innerHTML = `<tr><td colspan="10" class="empty">${esc(err.message)}</td></tr>`;
+    }
+  }
+
+  const toggleCell = (user, field, label) =>
+    `<label class="switch-row mini" data-tip="${esc(label)}"><input type="checkbox" data-toggle="${field}" data-id="${esc(user.id)}" ${user[field] ? 'checked' : ''} /><span class="switch"></span></label>`;
+
+  function renderUsers(data) {
+    $('#adminTotal').textContent = `(${data.total})`;
+    $('#adminInfo').textContent = data.total ? `${data.total} user${data.total === 1 ? '' : 's'}` : '';
+    $('#adminPage').textContent = `Page ${data.page} of ${data.pages}`;
+    $('#adminPrev').disabled = data.page <= 1;
+    $('#adminNext').disabled = data.page >= data.pages;
+    if (!data.items.length) {
+      $('#adminBody').innerHTML = `<tr><td colspan="10" class="empty">${adminState.search || adminState.status !== 'all' ? 'No users match.' : 'No users have registered yet.'}</td></tr>`;
+      return;
+    }
+    $('#adminBody').innerHTML = data.items.map((user) => `
+      <tr class="${user.active ? '' : 'inactive'}">
+        <td data-label="Name"><b>${esc(user.name)}</b></td>
+        <td data-label="Email" class="break">${esc(user.email)}</td>
+        <td data-label="Created" class="nowrap">${esc(formatDate(user.createdAt))}</td>
+        <td data-label="Last login" class="nowrap">${esc(formatDate(user.lastLoginAt))}</td>
+        <td data-label="Email set up">${user.emailConfigured ? `<span class="ok-mark">${icon('check')}</span>` : `<span class="no-mark">${icon('x')}</span>`}</td>
+        <td data-label="Active jobs">${Number(user.activeJobs) || 0}</td>
+        <td data-label="Sent today">${Number(user.sentToday) || 0}</td>
+        <td data-label="Active">${toggleCell(user, 'active', 'Inactive users cannot sign in and their messages wait')}</td>
+        <td data-label="Shared email">${toggleCell(user, 'allowDefault', 'Allow this user to send through the shared default email account')}</td>
+        <td><button type="button" class="act danger" data-delete="${esc(user.id)}" data-name="${esc(user.name)}">${icon('trash')}Delete</button></td>
+      </tr>`).join('');
+  }
+
+  $('#adminBody').addEventListener('change', async (event) => {
+    const box = event.target.closest('[data-toggle]');
+    if (!box) return;
+    const field = box.dataset.toggle;
+    box.disabled = true;
+    try {
+      await ES().api(`/api/admin/users/${encodeURIComponent(box.dataset.id)}`, jsonRequest('PATCH', { [field]: box.checked }));
+      ES().toast(field === 'active' ? (box.checked ? 'User activated.' : 'User deactivated.') : (box.checked ? 'Shared email allowed.' : 'Shared email turned off.'));
+      if (field === 'active') box.closest('tr').classList.toggle('inactive', !box.checked);
+    } catch (err) {
+      box.checked = !box.checked;
+      ES().toast(err.message, 'err');
+    } finally {
+      box.disabled = false;
+    }
+  });
+  $('#adminBody').addEventListener('click', async (event) => {
+    const button = event.target.closest('[data-delete]');
+    if (!button) return;
+    if (!confirm(`Delete "${button.dataset.name}"? Their scheduled messages, templates and settings are removed. This can't be undone.`)) return;
+    button.disabled = true;
+    try {
+      await ES().api(`/api/admin/users/${encodeURIComponent(button.dataset.delete)}`, { method: 'DELETE' });
+      ES().toast('User deleted.');
+      loadUsers();
+    } catch (err) {
+      button.disabled = false;
+      ES().toast(err.message, 'err');
+    }
+  });
+  const searchUsers = debounce(() => { adminState.search = $('#adminSearch').value.trim(); adminState.page = 1; loadUsers(); }, 300);
+  $('#adminSearch').addEventListener('input', searchUsers);
+  $('#adminStatus').addEventListener('change', () => { adminState.status = $('#adminStatus').value; adminState.page = 1; loadUsers(); });
+  $('#adminPrev').addEventListener('click', () => { if (adminState.page > 1) { adminState.page--; loadUsers(); } });
+  $('#adminNext').addEventListener('click', () => { if (adminState.page < adminState.pages) { adminState.page++; loadUsers(); } });
+})();

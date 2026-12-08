@@ -5,7 +5,13 @@
 <meta name="viewport" content="width=device-width, initial-scale=1" />
 <title>Email Scheduler</title>
 <link rel="icon" type="image/svg+xml" href="favicon.svg" />
-<link rel="stylesheet" href="styles.css" />
+<link rel="manifest" href="manifest.webmanifest" />
+<meta name="theme-color" content="#4f46e5" />
+<link rel="apple-touch-icon" href="assets/icons/apple-touch-icon.png" />
+<meta name="mobile-web-app-capable" content="yes" />
+<meta name="apple-mobile-web-app-capable" content="yes" />
+<meta name="apple-mobile-web-app-title" content="Scheduler" />
+<link rel="stylesheet" href="css/styles.css?v=8" />
 </head>
 <body>
 
@@ -39,23 +45,50 @@
     <symbol id="i-wa" viewBox="0 0 24 24"><path d="M3 21l1.6-4.7A8.5 8.5 0 1 1 7.9 19.6z"/><path d="M9 8.5c0 3.5 3 6.5 6.5 6.5l1-1.5-2-1-1 1c-1.3-.5-2.5-1.7-3-3l1-1-1-2z"/></symbol>
     <symbol id="i-phone" viewBox="0 0 24 24"><rect x="6" y="2" width="12" height="20" rx="2"/><path d="M11 18h2"/></symbol>
     <symbol id="i-qr" viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/><path d="M14 14h3v3h-3zM20 14v.01M14 20h.01M17 17h4v4"/></symbol>
-    <symbol id="i-code"viewBox="0 0 24 24"><path d="m16 18 6-6-6-6M8 6l-6 6 6 6"/></symbol>
+    <symbol id="i-eye" viewBox="0 0 24 24"><path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></symbol>
+    <symbol id="i-caret" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></symbol>
+    <symbol id="i-server" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="7" rx="2"/><rect x="3" y="13" width="18" height="7" rx="2"/><path d="M7 7.5h.01M7 16.5h.01"/></symbol>
+    <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m21 21-4.3-4.3"/></symbol>
+    <symbol id="i-code" viewBox="0 0 24 24"><path d="m16 18 6-6-6-6M8 6l-6 6 6 6"/></symbol>
   </defs>
 </svg>
 
 <!-- ============ LOGIN ============ -->
 <div id="loginView" class="login-wrap hidden">
-  <form id="loginForm" class="login-card" autocomplete="on">
+  <div class="login-card">
     <div class="brand-mark big"><svg class="i"><use href="#i-mail"/></svg></div>
     <h1>Email Scheduler</h1>
-    <p class="muted">Log in to schedule and send emails.</p>
-    <label class="lbl" for="lgUser">Username</label>
-    <div class="input-icon"><svg class="i"><use href="#i-user"/></svg><input id="lgUser" name="username" autocomplete="username" required /></div>
-    <label class="lbl" for="lgPass">Password</label>
-    <div class="input-icon"><svg class="i"><use href="#i-lock"/></svg><input id="lgPass" name="password" type="password" autocomplete="current-password" required /></div>
-    <div class="field-msg" id="loginMsg"></div>
-    <button class="btn primary full" type="submit" id="loginBtn"><svg class="i"><use href="#i-lock"/></svg> Log in</button>
-  </form>
+    <p class="muted" id="authSubtitle">Log in to schedule and send emails.</p>
+    <div class="segmented auth-tabs hidden" id="authTabs">
+      <button type="button" class="seg active" data-auth-tab="login">Log in</button>
+      <button type="button" class="seg" data-auth-tab="register">Create account</button>
+    </div>
+
+    <form id="loginForm" autocomplete="on" novalidate>
+      <label class="lbl" for="lgUser">Email or username</label>
+      <div class="input-icon"><svg class="i"><use href="#i-user"/></svg><input id="lgUser" name="username" autocomplete="username" required /></div>
+      <label class="lbl" for="lgPass">Password</label>
+      <div class="input-icon pw-wrap"><svg class="i"><use href="#i-lock"/></svg><input id="lgPass" name="password" type="password" autocomplete="current-password" required /><button type="button" class="eye-btn" data-eye="lgPass" aria-label="Show password"><svg class="i"><use href="#i-eye"/></svg></button></div>
+      <div class="field-msg" id="loginMsg"></div>
+      <button class="btn primary full" type="submit" id="loginBtn"><svg class="i"><use href="#i-lock"/></svg> Log in</button>
+    </form>
+
+    <form id="registerForm" class="hidden" autocomplete="on" novalidate>
+      <label class="lbl" for="rgName">Name</label>
+      <div class="input-icon"><svg class="i"><use href="#i-user"/></svg><input id="rgName" name="name" autocomplete="name" maxlength="60" required /></div>
+      <label class="lbl" for="rgEmail">Email</label>
+      <div class="input-icon"><svg class="i"><use href="#i-mail"/></svg><input id="rgEmail" name="email" type="email" autocomplete="email" maxlength="254" required /></div>
+      <label class="lbl" for="rgPass">Password</label>
+      <div class="input-icon pw-wrap"><svg class="i"><use href="#i-lock"/></svg><input id="rgPass" type="password" autocomplete="new-password" maxlength="128" required /><button type="button" class="eye-btn" data-eye="rgPass" aria-label="Show password"><svg class="i"><use href="#i-eye"/></svg></button></div>
+      <ul class="pw-rules" id="rgRules"></ul>
+      <label class="lbl" for="rgPass2">Confirm password</label>
+      <div class="input-icon pw-wrap"><svg class="i"><use href="#i-lock"/></svg><input id="rgPass2" type="password" autocomplete="new-password" maxlength="128" required /><button type="button" class="eye-btn" data-eye="rgPass2" aria-label="Show password"><svg class="i"><use href="#i-eye"/></svg></button></div>
+      <label class="lbl" for="rgInvite">Invite code</label>
+      <div class="input-icon"><svg class="i"><use href="#i-tag"/></svg><input id="rgInvite" autocomplete="off" maxlength="100" required /></div>
+      <div class="field-msg" id="registerMsg"></div>
+      <button class="btn primary full" type="submit" id="registerBtn"><svg class="i"><use href="#i-user"/></svg> Create account</button>
+    </form>
+  </div>
 </div>
 
 <!-- ============ APP ============ -->
@@ -73,8 +106,22 @@
         <svg class="i"><use href="#i-mail"/></svg><span id="quotaText">– left today</span>
       </span>
       <span id="smtpPill" class="pill" data-tip="Checking the connection to your mail server…"><span class="dot"></span><span id="smtpText">Checking…</span></span>
-      <a class="icon-btn" href="help.html" target="_blank" rel="noopener" data-tip="How it works" data-tip-pos="left"><svg class="i"><use href="#i-info"/></svg></a>
-      <button class="icon-btn" id="logoutBtn" data-tip="Log out" data-tip-pos="left"><svg class="i"><use href="#i-logout"/></svg></button>
+      <div class="user-menu" id="userMenu">
+        <button type="button" class="user-chip" id="userChip" aria-haspopup="true" aria-expanded="false">
+          <span class="avatar" id="userAvatar">?</span>
+          <span class="user-name" id="userName">Account</span>
+          <span class="role-badge hidden" id="userRole">Admin</span>
+          <svg class="i caret"><use href="#i-caret"/></svg>
+        </button>
+        <div class="menu hidden" id="userDropdown" role="menu">
+          <div class="menu-head"><b id="menuName"></b><span class="muted small" id="menuEmail"></span></div>
+          <button type="button" role="menuitem" data-menu="settings"><svg class="i"><use href="#i-mail"/></svg> Email configuration</button>
+          <button type="button" role="menuitem" data-menu="password"><svg class="i"><use href="#i-lock"/></svg> Change password</button>
+          <button type="button" role="menuitem" data-menu="admin" class="hidden" id="menuAdmin"><svg class="i"><use href="#i-users"/></svg> Admin panel</button>
+          <a role="menuitem" href="help.html" target="_blank" rel="noopener"><svg class="i"><use href="#i-info"/></svg> How it works</a>
+          <button type="button" role="menuitem" data-menu="logout" class="danger"><svg class="i"><use href="#i-logout"/></svg> Log out</button>
+        </div>
+      </div>
     </div>
   </header>
 
@@ -84,6 +131,12 @@
       <div class="card-head">
         <h2><svg class="i"><use href="#i-send"/></svg> New message <span class="draft-note hidden" id="draftNote" data-tip="Your form is saved in this browser, so a refresh doesn't lose it. Attachments have to be added again."><svg class="i"><use href="#i-check"/></svg>Draft saved</span></h2>
         <button type="button" class="btn ghost sm" id="resetBtn" data-tip="Clear the whole form"><svg class="i"><use href="#i-refresh"/></svg> Reset</button>
+      </div>
+
+      <div class="setup-banner hidden" id="setupBanner">
+        <svg class="i"><use href="#i-alert"/></svg>
+        <div><b>Set up your email to start sending.</b> <span class="muted small">Add your SMTP details once – messages then go out from your own address.</span></div>
+        <button type="button" class="btn primary sm" id="setupBannerBtn">Set up email</button>
       </div>
 
       <div class="segmented channel-switch">
@@ -406,6 +459,18 @@
           <input id="sv-subject" class="input" maxlength="255" />
           <label class="lbl" for="sv-body">Message <span class="muted small">(optional)</span></label>
           <textarea id="sv-body" class="input" rows="5"></textarea>
+          <div class="sv-job">
+            <div class="label-row" style="margin:12px 0 6px">
+              <span class="lbl"><svg class="i"><use href="#i-zap"/></svg> Job application details <span class="muted small">(optional)</span></span>
+            </div>
+            <div class="sv-job-box">
+              <div id="sv-job-info" class="muted small">No job details saved with this template.</div>
+              <div class="sv-job-actions">
+                <button type="button" class="btn ghost xs" id="sv-job-take" data-tip="Copy what is filled in the 'Job application template' box on the form">Use current job details</button>
+                <button type="button" class="btn ghost xs danger-btn" id="sv-job-remove">Remove</button>
+              </div>
+            </div>
+          </div>
           <div class="saved-actions">
             <button type="button" class="btn ghost sm danger-btn" id="sv-delete"><svg class="i"><use href="#i-trash"/></svg> Delete</button>
             <span class="muted small" id="sv-status"></span>
@@ -418,12 +483,121 @@
   </div>
 </div>
 
+<!-- ============ EMAIL CONFIGURATION ============ -->
+<div class="modal hidden" id="settingsModal" role="dialog" aria-modal="true" aria-labelledby="settingsTitle">
+  <form class="modal-card narrow" id="settingsForm" novalidate>
+    <div class="card-head">
+      <h2 id="settingsTitle"><svg class="i"><use href="#i-mail"/></svg> Email configuration</h2>
+      <button type="button" class="icon-btn" data-close aria-label="Close"><svg class="i"><use href="#i-x"/></svg></button>
+    </div>
+    <div class="modal-body">
+      <div class="cfg-modes">
+        <label class="radio-row" id="modeDefaultRow">
+          <input type="radio" name="cfgMode" value="default" />
+          <span>Do you want to configure default email address? <span class="muted small" id="modeDefaultNote"></span></span>
+        </label>
+        <label class="radio-row">
+          <input type="radio" name="cfgMode" value="custom" />
+          <span>Do you want to configure custom email address?</span>
+        </label>
+      </div>
+
+      <div id="customBox">
+        <div class="presets">
+          <span class="muted small">Quick fill:</span>
+          <button type="button" class="chip-btn" data-preset="gmail" data-tip="smtp.gmail.com · 465 · needs a Google App Password">Gmail</button>
+          <button type="button" class="chip-btn" data-preset="outlook" data-tip="smtp.office365.com · 587">Outlook</button>
+          <button type="button" class="chip-btn" data-preset="brevo" data-tip="smtp-relay.brevo.com · 587 (or 2525)">Brevo</button>
+          <button type="button" class="chip-btn" data-preset="zoho" data-tip="smtp.zoho.in · 465">Zoho</button>
+        </div>
+        <div class="smtp-grid">
+          <div class="fl" id="f-cfgHost"><label for="cfgHost">SMTP Host <span class="req">*</span></label><input id="cfgHost" class="input" autocomplete="off" maxlength="253" placeholder="smtp.gmail.com" /><div class="field-msg"></div></div>
+          <div class="fl" id="f-cfgUser"><label for="cfgUser">SMTP Username <span class="req">*</span></label><input id="cfgUser" class="input" autocomplete="off" maxlength="254" /><div class="field-msg"></div></div>
+          <div class="fl" id="f-cfgPass"><label for="cfgPass">SMTP Password <span class="req">*</span></label><div class="pw-wrap"><input id="cfgPass" class="input" type="password" autocomplete="new-password" maxlength="500" /><button type="button" class="eye-btn" data-eye="cfgPass" aria-label="Show password"><svg class="i"><use href="#i-eye"/></svg></button></div><div class="field-msg"></div></div>
+          <div class="fl" id="f-cfgPort"><label for="cfgPort">Port <span class="req">*</span></label>
+            <select id="cfgPort" class="input"><option value="587">587 (STARTTLS)</option><option value="465">465 (SSL)</option><option value="2525">2525</option><option value="25">25</option></select><div class="field-msg"></div></div>
+          <div class="fl" id="f-cfgSecure"><label for="cfgSecure">Security</label>
+            <select id="cfgSecure" class="input"><option value="auto">Auto</option><option value="ssl">SSL</option><option value="starttls">STARTTLS</option></select><div class="field-msg"></div></div>
+          <div class="fl" id="f-cfgFrom"><label for="cfgFrom">Office E-mail <span class="req">*</span></label><input id="cfgFrom" class="input" type="email" maxlength="254" placeholder="you@company.com" /><div class="field-msg"></div></div>
+          <div class="fl" id="f-cfgName"><label for="cfgName">Sender name</label><input id="cfgName" class="input" maxlength="70" placeholder="Your name" /><div class="field-msg"></div></div>
+          <div class="fl" id="f-cfgLimit"><label for="cfgLimit">Daily limit</label><input id="cfgLimit" class="input" type="number" min="1" max="2000" step="1" /><div class="field-msg"></div></div>
+        </div>
+        <p class="muted small" id="cfgHelp">Gmail: turn on 2-Step Verification and use an <b>App Password</b>, not your normal password.</p>
+      </div>
+      <div class="field-msg" id="settingsMsg"></div>
+    </div>
+    <div class="modal-foot">
+      <button type="button" class="btn ghost sm" id="cfgTest"><svg class="i"><use href="#i-server"/></svg> Test connection</button>
+      <button type="button" class="btn ghost sm" id="cfgSendTest"><svg class="i"><use href="#i-send"/></svg> Send test email</button>
+      <span class="spacer"></span>
+      <button type="button" class="btn ghost sm" data-close>Cancel</button>
+      <button type="submit" class="btn primary sm" id="cfgSave"><svg class="i"><use href="#i-check"/></svg> Save</button>
+    </div>
+  </form>
+</div>
+
+<!-- ============ CHANGE PASSWORD ============ -->
+<div class="modal hidden" id="passwordModal" role="dialog" aria-modal="true" aria-labelledby="passwordTitle">
+  <form class="modal-card narrow" id="passwordForm" novalidate>
+    <div class="card-head">
+      <h2 id="passwordTitle"><svg class="i"><use href="#i-lock"/></svg> Change Password</h2>
+      <button type="button" class="icon-btn" data-close aria-label="Close"><svg class="i"><use href="#i-x"/></svg></button>
+    </div>
+    <div class="modal-body">
+      <div class="fl"><label for="pwUser">Office E-mail/User Name</label><input id="pwUser" class="input" readonly autocomplete="username" /></div>
+      <div class="fl" id="f-pwCurrent"><label for="pwCurrent">Current Password <span class="req">*</span></label><div class="pw-wrap"><input id="pwCurrent" class="input" type="password" autocomplete="current-password" maxlength="128" /><button type="button" class="eye-btn" data-eye="pwCurrent" aria-label="Show password"><svg class="i"><use href="#i-eye"/></svg></button></div><div class="field-msg"></div></div>
+      <div class="grid-2">
+        <div class="fl" id="f-pwNew"><label for="pwNew">New Password <span class="req">*</span></label><div class="pw-wrap"><input id="pwNew" class="input" type="password" autocomplete="new-password" maxlength="128" /><button type="button" class="eye-btn" data-eye="pwNew" aria-label="Show password"><svg class="i"><use href="#i-eye"/></svg></button></div><div class="field-msg"></div></div>
+        <div class="fl" id="f-pwConfirm"><label for="pwConfirm">Confirm Password <span class="req">*</span></label><div class="pw-wrap"><input id="pwConfirm" class="input" type="password" autocomplete="new-password" maxlength="128" /><button type="button" class="eye-btn" data-eye="pwConfirm" aria-label="Show password"><svg class="i"><use href="#i-eye"/></svg></button></div><div class="field-msg"></div></div>
+      </div>
+      <ul class="pw-rules" id="pwRules"></ul>
+      <p class="muted small">You'll stay signed in here; other devices will need the new password.</p>
+      <div class="field-msg" id="passwordMsg"></div>
+    </div>
+    <div class="modal-foot">
+      <span class="spacer"></span>
+      <button type="button" class="btn ghost sm" data-close>Cancel</button>
+      <button type="submit" class="btn primary sm" id="pwSave">Save</button>
+    </div>
+  </form>
+</div>
+
+<!-- ============ ADMIN PANEL ============ -->
+<div class="modal hidden" id="adminModal" role="dialog" aria-modal="true" aria-labelledby="adminTitle">
+  <div class="modal-card">
+    <div class="card-head">
+      <h2 id="adminTitle"><svg class="i"><use href="#i-users"/></svg> Users <span class="count" id="adminTotal"></span></h2>
+      <button type="button" class="icon-btn" data-close aria-label="Close"><svg class="i"><use href="#i-x"/></svg></button>
+    </div>
+    <div class="admin-tools">
+      <div class="input-icon"><svg class="i"><use href="#i-search"/></svg><input id="adminSearch" placeholder="Search name or email…" maxlength="100" /></div>
+      <select id="adminStatus" class="input"><option value="all">All users</option><option value="active">Active</option><option value="inactive">Inactive</option></select>
+    </div>
+    <div class="hist-table-wrap">
+      <table class="hist-table admin-table">
+        <thead><tr><th>Name</th><th>Email</th><th>Created</th><th>Last login</th><th>Email set up</th><th>Active jobs</th><th>Sent today</th><th>Active</th><th>Shared email</th><th></th></tr></thead>
+        <tbody id="adminBody"></tbody>
+      </table>
+    </div>
+    <div class="hist-foot">
+      <span class="muted small" id="adminInfo"></span>
+      <div class="top-actions pager">
+        <button type="button" class="btn ghost sm" id="adminPrev">« Prev</button>
+        <span class="small" id="adminPage">Page 1 of 1</span>
+        <button type="button" class="btn ghost sm" id="adminNext">Next »</button>
+      </div>
+    </div>
+  </div>
+</div>
+
 <div class="toasts" id="toasts"></div>
 
-<script src="config.js"></script>
-<script src="app.js"></script>
-<script src="template.js"></script>
-<script src="history.js"></script>
-<script src="lists.js"></script>
+<script src="js/config.js?v=8"></script>
+<script src="js/ui.js?v=8"></script>
+<script src="js/app.js?v=8"></script>
+<script src="js/template.js?v=8"></script>
+<script src="js/history.js?v=8"></script>
+<script src="js/lists.js?v=8"></script>
+<script src="js/account.js?v=8"></script>
 </body>
 </html>

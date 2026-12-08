@@ -1,0 +1,15 @@
+[
+  {
+    "relation": [
+      "delegate_permission/common.handle_all_urls"
+    ],
+    "target": {
+      "namespace": "android_app",
+      "package_name": "com.rahul.emailscheduler",
+      "sha256_cert_fingerprints": [
+        "EC:0F:CE:63:49:81:EC:B3:91:BC:06:F7:5A:58:23:E5:FE:B0:B5:7F:55:C8:9E:B8:41:9D:48:FC:3E:CB:09:94",
+        "31:CA:E3:D8:4F:CE:46:67:30:C1:22:E0:1F:85:99:1F:E0:46:2E:3F:53:73:14:67:89:41:D7:10:12:FD:44:5C"
+      ]
+    }
+  }
+]

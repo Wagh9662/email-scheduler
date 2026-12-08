@@ -1,42 +1,56 @@
 # Email Scheduler
 
-A web page where you fill in **To / CC / BCC / Subject / Message / Attachments**, pick a **date and time**, and the email goes out at that time.
-It handles bulk sends too (for example 500 recipients): each person gets their own copy and nobody sees the other addresses.
+Schedule emails and WhatsApp messages, with attachments, for many users.
+
+- **Email:** To / CC / BCC, subject, message, attachments, a send time, and an optional daily repeat. Bulk sends of 500+ people, where each person gets their own copy.
+- **Accounts:** people register with an invite code. Each user adds their own SMTP account (Gmail, Outlook, Brevo, Zoho or any other) under **Email configuration**.
+- **WhatsApp:** each user links their own number with a QR code or a phone pairing code.
+- **Super admin:** sees the user list with search, filter and pages. The admin can turn users on or off, allow the shared email account, or delete a user. The admin cannot see or change anyone's password.
+- **History and templates:** sent history, saved templates and email lists, a job-application template, and an "emails left today" counter.
+
+## Folder layout
+
+```
+server.js              start-up: database, web server, scheduler, watchdog, WhatsApp
+src/
+  config.js            all settings, read from environment variables
+  db.js                MongoDB collections and indexes
+  auth.js              users, passwords (scrypt), login tokens, encryption of SMTP passwords
+  app.js               Express app: security middleware and routes
+  middleware/          HTTPS, security headers, CORS, rate limits, upload limits, auth
+  routes/              auth, emails, templates, account (settings/password/usage), whatsapp, admin
+  services/            mailer, jobs, scheduler, whatsapp, watchdog
+  lib/                 input validation, SMTP host safety check
+public/                the web app (also served by Vercel)
+  index.html, help.html, sw.js, manifest.webmanifest
+  css/  js/  assets/icons/
+```
 
 ## Run on your computer
 
 ```bash
 npm install
-copy .env.example .env      # then open .env and fill in your mail details
+copy .env.example .env      # then fill in MONGODB_URI, APP_PASSWORD, SESSION_SECRET, INVITE_CODE
 npm start
 ```
-Open http://localhost:3000
 
-### Gmail setup
-1. Turn on 2-Step Verification on the Google account.
-2. Create an App Password at https://myaccount.google.com/apppasswords.
-3. Put the email in `SMTP_USER` and the 16-character app password in `SMTP_PASS`.
+Open http://localhost:3000. Log in as the admin (`APP_USER` / `APP_PASSWORD`), or register with the invite code.
 
-The top of the page shows "✅ Sending from …" when the connection works.
+## Put it live
 
-## Bulk sending (500+ recipients)
-- Paste the addresses into **To**, or use **Load list from CSV / TXT** (it pulls every email address it finds in the file).
-- Tick **Send separately to each recipient**. The page ticks it for you when there are more than 50 addresses, and the server refuses a list that size without it.
-- Emails go out one at a time, 1.5 seconds apart (`SEND_DELAY_MS`). 500 emails take about 13 minutes.
-- **CC and BCC get one copy only**, with the first email, not 500 copies.
-- The list shows progress (e.g. 230/500) and which addresses failed. **Stop sending** stops the rest.
-- After 5 errors in a row (usually a daily limit) the job pauses and tries again in 10 minutes. It continues from where it stopped and never resends to the people who already got it.
+**Backend on Render (free):**
+1. Push this folder to GitHub. `.env` is git-ignored.
+2. On Render choose **New → Blueprint** and pick the repository. It reads `render.yaml`.
+3. Fill in `MONGODB_URI`, `APP_USER`, `APP_PASSWORD` and `INVITE_CODE`. Add the shared SMTP values if you want them. `SESSION_SECRET` is generated for you. Do not change it later.
+4. In MongoDB Atlas **Network Access**, allow only Render's outbound IP addresses. You find them under the Render service → **Connect → Outbound**.
+5. The free plan sleeps when idle. Create a job on cron-job.org that opens `https://<your-app>.onrender.com/health` every 5 minutes, so scheduled messages go out on time.
 
-**Daily limits:** a free Gmail account can send to about **500 recipients a day**, so 500 people plus CC will hit the limit. For regular bulk sends, use **Google Workspace** (2,000 a day) or a sending service with SMTP (Brevo, SendGrid, Amazon SES, Mailgun). For those, only `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER` and `SMTP_PASS` change.
+**Frontend on Vercel:** deploy the `public/` folder. `public/js/config.js` points the page at the Render URL. Put the Vercel URL in `ALLOWED_ORIGINS`.
 
-## Put it live (Render)
-1. Push this folder to a GitHub repository. `.env` is git-ignored, so your password is not uploaded.
-2. On https://render.com choose **New → Blueprint** and select the repository. It reads `render.yaml`.
-3. Fill in the environment variables (the same values as in `.env`). **Set `APP_USER` / `APP_PASSWORD`.** Without them anyone who finds the URL can send email from your account.
-4. Deploy. You get a URL like `https://email-scheduler-xxxx.onrender.com`.
+## Limits and safety
 
-Notes:
-- Use a **paid plan (Starter)**. The free plan sleeps when nobody is using it, so scheduled emails would not go out on time. It also has no disk, so scheduled emails would be lost on restart.
-- Some hosts block SMTP ports 465/587 on cheap or free plans. If the status shows a connection timeout, use a sending service on port **2525** (Brevo, SendGrid and Mailgun support it) or run the app on a VPS.
-
-Any Node 18+ host works (Railway, a VPS with `pm2`, etc.). Keep the `DATA_DIR` folder on persistent storage.
+- Daily email limits apply per user. Sending pauses at the limit and continues the next day.
+- Rate limits cover login, registration, sending and SMTP tests. Uploads are capped (10 files / 10 MB per message). Unsafe file types (.exe, .bat, .js …) are blocked.
+- SMTP passwords are stored encrypted (AES-256-GCM) and are never sent back to the browser.
+- The server only connects to public SMTP hosts on ports 25, 465, 587 and 2525.
+- A watchdog restarts stuck jobs, watches memory, and removes finished jobs after 30 days. `/api/admin/health` shows its status.

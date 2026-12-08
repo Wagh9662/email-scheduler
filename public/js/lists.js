@@ -53,6 +53,47 @@
     return saved;
   }
 
+  // ---------- job application details (the "Job application template" box) ----------
+  const JOB_FIELDS = ['name', 'role', 'exp', 'skills', 'qualification', 'company', 'notice', 'phone', 'link'];
+  const EXP_LABEL = { fresher: 'Fresher', '0.5': '6 months', '10+': '10+ years' };
+  function readJob() {
+    const job = {};
+    JOB_FIELDS.forEach((f) => { const el = $('#tpl-' + f); job[f] = el ? el.value.trim() : ''; });
+    job.tone = (document.querySelector('input[name=tplTone]:checked') || {}).value || 'formal';
+    return job.name || job.role || job.skills ? job : null;
+  }
+  function applyJob(job) {
+    if (!job) return;
+    JOB_FIELDS.forEach((f) => { const el = $('#tpl-' + f); if (el && job[f] !== undefined) el.value = job[f]; });
+    const exp = $('#tpl-exp');
+    if (exp) exp.dispatchEvent(new Event('change'));
+    const tone = document.querySelector(`input[name=tplTone][value="${job.tone || 'formal'}"]`);
+    if (tone) tone.checked = true;
+    try { localStorage.setItem('es_job_profile', JSON.stringify(job)); } catch { /* ignore */ }
+  }
+  function jobSummary(job) {
+    if (!job) return '';
+    const exp = job.exp ? (EXP_LABEL[job.exp] || `${job.exp} yr${job.exp === '1' ? '' : 's'}`) : '';
+    return [job.name, job.role, exp, job.skills].filter(Boolean).map(esc).join(' · ');
+  }
+  let editingJob = null;
+  function showEditingJob() {
+    $('#sv-job-info').innerHTML = editingJob
+      ? `<b>${jobSummary(editingJob)}</b>`
+      : 'No job details saved with this template. Fill the "Job application template" box on the form, then tap <b>Use current job details</b>.';
+    $('#sv-job-remove').classList.toggle('hidden', !editingJob);
+  }
+  $('#sv-job-take').addEventListener('click', () => {
+    const job = readJob();
+    if (!job) { ES().toast('Fill your name, job role or skills in the "Job application template" box first.', 'warn'); return; }
+    editingJob = job; dirty = true; $('#sv-status').textContent = 'Unsaved changes';
+    showEditingJob();
+  });
+  $('#sv-job-remove').addEventListener('click', () => {
+    editingJob = null; dirty = true; $('#sv-status').textContent = 'Unsaved changes';
+    showEditingJob();
+  });
+
   // ---------- parsing / validation of the textareas ----------
   function parseEmails(text) {
     const raw = String(text || '').split(/[\s,;]+/).map((s) => s.trim().replace(/^[<"'(]+|[>"').]+$/g, '').toLowerCase()).filter(Boolean);
@@ -84,7 +125,7 @@
     const sel = $('#savedSelect');
     const current = sel.value;
     sel.innerHTML = `<option value="">${list.length ? `Saved templates (${list.length})…` : 'No saved templates yet'}</option>` +
-      list.map((t) => `<option value="${esc(t.id)}">${esc(t.name)} · ${t.to.length + t.cc.length + t.bcc.length} emails</option>`).join('');
+      list.map((t) => `<option value="${esc(t.id)}">${esc(t.name)} · ${t.to.length + t.cc.length + t.bcc.length} emails${t.job ? ' · job details' : ''}</option>`).join('');
     if (list.some((t) => t.id === current)) sel.value = current;
   }
   $('#savedUse').addEventListener('click', () => {
@@ -102,7 +143,8 @@
       how = confirm(`Fill the form with "${t.name}"?\n\nOK = replace what's in the form\nCancel = add these emails to the current ones`) ? 'replace' : 'add';
     }
     ES().apply(t, how);
-    ES().toast(`"${t.name}" loaded: ${t.to.length} in To${t.cc.length ? `, ${t.cc.length} CC` : ''}${t.bcc.length ? `, ${t.bcc.length} BCC` : ''}. You can still add or remove emails before scheduling.`);
+    if (t.job) applyJob(t.job);
+    ES().toast(`"${t.name}" loaded: ${t.to.length} in To${t.cc.length ? `, ${t.cc.length} CC` : ''}${t.bcc.length ? `, ${t.bcc.length} BCC` : ''}${t.job ? ' + job details' : ''}. You can still add or remove emails before scheduling.`);
     closeModal();
   }
   $('#savedSaveCurrent').addEventListener('click', async () => {
@@ -112,41 +154,37 @@
     if (!name) return;
     const existing = list.find((t) => t.name.toLowerCase() === name.toLowerCase());
     if (existing && !confirm(`"${existing.name}" already exists. Replace it with the current form?`)) return;
-    const t = { id: existing ? existing.id : undefined, name, ...cur, updatedAt: new Date().toISOString() };
+    const t = { id: existing ? existing.id : undefined, name, ...cur, job: readJob(), updatedAt: new Date().toISOString() };
     try {
       await persist(existing ? list.map((x) => (x.id === existing.id ? t : x)) : [...list, t]);
-      ES().toast(`Saved "${name}" (${cur.to.length + cur.cc.length + cur.bcc.length} emails).`);
+      ES().toast(`Saved "${name}" (${cur.to.length + cur.cc.length + cur.bcc.length} emails${t.job ? ' + job details' : ''}).`);
     } catch (e) { ES().toast(e.message, 'err'); }
   });
 
   // ---------- manage modal ----------
   const modal = $('#savedModal');
+  const confirmDiscard = () => {
+    if (dirty && !confirm('You have unsaved changes. Close anyway?')) return false;
+    dirty = false;
+    return true;
+  };
   function openModal() {
-    modal.classList.remove('hidden');
-    document.body.style.overflow = 'hidden';
+    window.UI.openModal(modal, { beforeClose: confirmDiscard });
     if (!loaded) load();
     renderList();
     if (!editingId && list.length) openEditor(list[0].id);
     if (!list.length) openEditor('new');
   }
-  function closeModal() {
-    if (dirty && !confirm('You have unsaved changes. Close anyway?')) return false;
-    dirty = false;
-    modal.classList.add('hidden');
-    document.body.style.overflow = '';
-    return true;
-  }
+  const closeModal = () => window.UI.closeModal(modal);
   $('#savedManage').addEventListener('click', openModal);
-  $('#savedClose').addEventListener('click', closeModal);
-  modal.addEventListener('click', (e) => { if (e.target === modal) closeModal(); });
-  document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !modal.classList.contains('hidden')) closeModal(); });
+  $('#savedClose').setAttribute('data-close', '');
 
   function renderList() {
     const q = $('#savedFilter').value.trim().toLowerCase();
     const shown = list.filter((t) => !q || t.name.toLowerCase().includes(q) || t.to.some((e) => e.includes(q)));
     $('#savedList').innerHTML = shown.length ? shown.map((t) => `
       <li data-id="${esc(t.id)}" class="${t.id === editingId ? 'active' : ''}">
-        <div class="nm">${esc(t.name)}</div>
+        <div class="nm">${esc(t.name)}${t.job ? '<span class="job-tag">JOB</span>' : ''}</div>
         <div class="meta">${t.to.length} To${t.cc.length ? ` · ${t.cc.length} CC` : ''}${t.bcc.length ? ` · ${t.bcc.length} BCC` : ''} · ${fmt(t.updatedAt)}</div>
       </li>`).join('') : `<li class="meta" style="cursor:default">${list.length ? 'No match.' : 'No templates yet.'}</li>`;
   }
@@ -175,6 +213,8 @@
     $('#sv-bcc').value = t.bcc.join('\n');
     $('#sv-subject').value = t.subject || '';
     $('#sv-body').value = t.body || '';
+    editingJob = id === 'new' ? readJob() : (t.job || null);
+    showEditingJob();
     $('#sv-delete').classList.toggle('hidden', id === 'new');
     $('#sv-status').textContent = id === 'new' ? 'New template' : `Last saved ${fmt(t.updatedAt)}`;
     ['to', 'cc', 'bcc'].forEach(info);
@@ -204,6 +244,7 @@
       id: editingId === 'new' ? undefined : editingId,
       name, to: to.valid, cc: ccOnly, bcc: bccOnly,
       subject: $('#sv-subject').value.trim(), body: $('#sv-body').value,
+      job: editingJob,
       updatedAt: new Date().toISOString(),
     };
   }

@@ -3,3 +3,6 @@ data/
 .env
 .playwright-mcp/
 *.log
+android-app/
+public/download/*.apk
+android-app-v2/

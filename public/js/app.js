@@ -3,13 +3,16 @@
   const API = String(window.API_BASE || '').replace(/\/+$/, '');
   const $ = (s, el = document) => el.querySelector(s);
   const $$ = (s, el = document) => [...el.querySelectorAll(s)];
-  const icon = (name, cls = '') => `<svg class="i ${cls}"><use href="#i-${name}"/></svg>`;
-  const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const { icon, esc } = window.UI;
   const tz = Intl.DateTimeFormat().resolvedOptions().timeZone;
 
   let token = localStorage.getItem('es_token') || '';
-  let cfg = { authEnabled: false, maxFiles: 10, maxTotalMB: 10, maxRecipients: 1000, maxTogether: 50 };
+  let cfg = { authEnabled: true, maxFiles: 10, maxTotalMB: 10, maxRecipients: 1000, maxTogether: 50 };
+  let me = null; // { user, emailConfigured, senders, defaultName } from /api/me
   let started = false;
+  const PUBLIC_PATHS = ['/api/login', '/api/register', '/api/config'];
+  // Browser data that belongs to one account; cleared when a different account signs in on this device.
+  const USER_SCOPED_KEYS = ['es_history_v1', 'es_draft_v1', 'es_saved_templates_v1', 'es_from', 'es_job_profile', 'es_wa_phone'];
 
   // ================= API =================
   async function api(path, opts = {}) {
@@ -23,8 +26,8 @@
     }
     let data = null;
     try { data = await res.json(); } catch { /* not json */ }
-    if (res.status === 401 && path !== '/api/login') {
-      token = ''; localStorage.removeItem('es_token'); showLogin();
+    if (res.status === 401 && !PUBLIC_PATHS.includes(path)) {
+      logout();
       throw new Error('Session expired. Please log in again.');
     }
     if (!res.ok) {
@@ -91,18 +94,85 @@
     setTimeout(() => el.remove(), ms);
   }
 
-  // ================= Login =================
+  // ================= Sign in / create account =================
+  function setToken(newToken) {
+    token = newToken || '';
+    if (token) localStorage.setItem('es_token', token);
+    else localStorage.removeItem('es_token');
+  }
+  function logout() {
+    setToken('');
+    me = null;
+    clearInterval(waTimer);
+    showLogin();
+  }
   function showLogin() {
+    window.UI.closeAllModals();
     $('#appView').classList.add('hidden');
     $('#loginView').classList.remove('hidden');
+    $('#lgPass').value = '';
     setTimeout(() => $('#lgUser').focus(), 50);
+  }
+  function switchAuthTab(tab) {
+    const isRegister = tab === 'register' && cfg.registrationOpen;
+    $$('[data-auth-tab]').forEach((button) => button.classList.toggle('active', button.dataset.authTab === (isRegister ? 'register' : 'login')));
+    $('#loginForm').classList.toggle('hidden', isRegister);
+    $('#registerForm').classList.toggle('hidden', !isRegister);
+    $('#authSubtitle').textContent = isRegister ? 'Create your account with the invite code you received.' : 'Log in to schedule and send emails.';
+  }
+  $$('[data-auth-tab]').forEach((button) => button.addEventListener('click', () => switchAuthTab(button.dataset.authTab)));
+  const refreshRegisterRules = window.UI.mountPasswordChecklist($('#rgRules'), $('#rgPass'));
+
+  // Loads the signed-in account. A different account than last time on this device gets a clean slate.
+  async function enterApp() {
+    try {
+      me = await api('/api/me');
+    } catch (err) {
+      if (token) toast(err.message, 'err');
+      return;
+    }
+    const previousUid = localStorage.getItem('es_uid');
+    if (previousUid !== me.user.id) {
+      const keepLegacy = !previousUid && me.user.role === 'superadmin'; // data from the single-user version was the admin's
+      const hadData = !keepLegacy && USER_SCOPED_KEYS.some((key) => localStorage.getItem(key) !== null);
+      if (!keepLegacy) USER_SCOPED_KEYS.forEach((key) => localStorage.removeItem(key));
+      localStorage.setItem('es_uid', me.user.id);
+      if (hadData) { location.reload(); return; } // other scripts already read the previous account's data
+    }
+    setupSenders();
+    document.dispatchEvent(new CustomEvent('es:me', { detail: me }));
+    showApp();
+  }
+  async function refreshMe() {
+    me = await api('/api/me');
+    setupSenders();
+    document.dispatchEvent(new CustomEvent('es:me', { detail: me }));
+    checkSmtp();
+    loadUsage();
+    return me;
+  }
+
+  async function submitAuth({ path, payload, button, messageEl }) {
+    window.UI.showFormMessage(messageEl, '');
+    button.disabled = true;
+    try {
+      const data = await api(path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) });
+      setToken(data.token);
+      await enterApp();
+      return true;
+    } catch (err) {
+      window.UI.showFormMessage(messageEl, err.message);
+      return false;
+    } finally {
+      button.disabled = false;
+    }
   }
   function showApp() {
     $('#loginView').classList.add('hidden');
     $('#appView').classList.remove('hidden');
     if (!started) {
       started = true;
-      setInterval(() => { if (!document.hidden) loadJobs(); }, 10000);
+      setInterval(() => { if (token && !document.hidden) loadJobs(); }, 10000);
       setInterval(updateWhenPreview, 30000);
     }
     loadJobs();
@@ -110,29 +180,29 @@
   }
   $('#loginForm').addEventListener('submit', async (e) => {
     e.preventDefault();
-    const btn = $('#loginBtn');
-    const msg = $('#loginMsg');
-    msg.textContent = ''; msg.className = 'field-msg';
-    btn.disabled = true;
-    try {
-      const data = await api('/api/login', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ username: $('#lgUser').value.trim(), password: $('#lgPass').value }),
-      });
-      token = data.token || '';
-      localStorage.setItem('es_token', token);
-      $('#lgPass').value = '';
-      showApp();
-    } catch (err) {
-      msg.textContent = err.message; msg.className = 'field-msg err';
-    } finally {
-      btn.disabled = false;
-    }
+    const username = $('#lgUser').value.trim();
+    const password = $('#lgPass').value;
+    if (!username || !password) { window.UI.showFormMessage($('#loginMsg'), 'Enter your email (or username) and password.'); return; }
+    if (await submitAuth({ path: '/api/login', payload: { username, password }, button: $('#loginBtn'), messageEl: $('#loginMsg') })) $('#lgPass').value = '';
   });
-  $('#logoutBtn').addEventListener('click', () => {
-    token = ''; localStorage.removeItem('es_token');
-    if (cfg.authEnabled) showLogin(); else toast('Login is not enabled on this server.', 'warn');
+  $('#registerForm').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const messageEl = $('#registerMsg');
+    const name = $('#rgName').value.trim();
+    const email = $('#rgEmail').value.trim().toLowerCase();
+    const password = $('#rgPass').value;
+    const invite = $('#rgInvite').value.trim();
+    const problem = name.length < 2 ? 'Enter your name (at least 2 letters).'
+      : !isValidEmail(email) ? 'Enter a valid email address.'
+        : window.UI.unmetRules(password).length ? 'Your password does not meet all the rules below it.'
+          : password !== $('#rgPass2').value ? 'The two passwords do not match.'
+            : !invite ? 'Enter the invite code you received.' : '';
+    if (problem) { window.UI.showFormMessage(messageEl, problem); return; }
+    const ok = await submitAuth({ path: '/api/register', payload: { name, email, password, invite }, button: $('#registerBtn'), messageEl });
+    if (ok) {
+      ['#rgPass', '#rgPass2', '#rgInvite'].forEach((selector) => { $(selector).value = ''; });
+      refreshRegisterRules();
+    }
   });
 
   // ================= Email validation =================
@@ -529,7 +599,13 @@
   });
   const dz = $('#dropzone');
   const fileInput = $('#fileInput');
-  dz.addEventListener('click', () => fileInput.click());
+  // The hidden <input type=file> sits inside the drop zone, so its own click bubbles back up here.
+  // Without this guard every tap opened the file picker again and again (broke attachments on phones).
+  fileInput.addEventListener('click', (e) => e.stopPropagation());
+  dz.addEventListener('click', (e) => {
+    if (e.target === fileInput) return;
+    fileInput.click();
+  });
   dz.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); fileInput.click(); } });
   fileInput.addEventListener('change', () => { addFiles([...fileInput.files]); fileInput.value = ''; });
   ['dragenter', 'dragover'].forEach((ev) => dz.addEventListener(ev, (e) => { e.preventDefault(); dz.classList.add('drag'); }));
@@ -754,17 +830,20 @@
   $('#resetBtn').addEventListener('click', () => resetForm(false));
 
   // ================= Sender (From) =================
+  // "From" choices come from the signed-in account (its own SMTP address, or the shared senders).
   function setupSenders() {
     const sel = $('#fromEmail');
-    const list = cfg.senders && cfg.senders.length ? cfg.senders : [];
-    sel.innerHTML = list.map((e) => `<option value="${esc(e)}">${esc(e)}</option>`).join('');
+    const list = me && Array.isArray(me.senders) ? me.senders : [];
+    sel.innerHTML = list.length
+      ? list.map((address) => `<option value="${esc(address)}">${esc(address)}</option>`).join('')
+      : '<option value="">Set up your email first</option>';
     sel.disabled = list.length <= 1;
-    sel.dataset.tip = list.length <= 1
-      ? 'To send from another address, verify it in Brevo and add it to MAIL_SENDERS on the server.'
-      : 'Choose which verified address the email comes from.';
+    sel.dataset.tip = list.length
+      ? (list.length === 1 ? 'Emails are sent from this address. Change it in Email configuration.' : 'Choose which verified address the email comes from.')
+      : 'Open the account menu → Email configuration to add your SMTP details.';
     let saved = {};
     try { saved = JSON.parse(localStorage.getItem('es_from') || '{}'); } catch { /* ignore */ }
-    $('#fromName').value = saved.name !== undefined ? saved.name : (cfg.defaultSenderName || '');
+    $('#fromName').value = saved.name !== undefined ? saved.name : ((me && me.defaultName) || '');
     if (saved.email && list.includes(saved.email)) sel.value = saved.email;
   }
   $('#fromName').addEventListener('input', () => {
@@ -985,9 +1064,12 @@
       if (s.smtp === 'ok') {
         pill.className = 'pill ok'; $('#smtpText').textContent = 'Connected · ' + s.from;
         pill.dataset.tip = 'Mail server connected. Emails will be sent from ' + s.from;
+      } else if (s.smtp === 'not_configured') {
+        pill.className = 'pill err'; $('#smtpText').textContent = 'Email not set up';
+        pill.dataset.tip = 'Open the account menu → Email configuration to add your SMTP details.';
       } else {
         pill.className = 'pill err'; $('#smtpText').textContent = 'Mail not connected';
-        pill.dataset.tip = 'Cannot connect to the mail server: ' + s.error + '. Check SMTP settings in .env.';
+        pill.dataset.tip = 'Cannot connect to your mail server: ' + (s.error || 'unknown error') + '. Check Email configuration.';
       }
     } catch (err) {
       pill.className = 'pill err'; $('#smtpText').textContent = 'Server offline';
@@ -998,7 +1080,9 @@
 
   // ================= Bridge for saved templates (lists.js) =================
   window.ES = {
-    api, toast, esc, icon, isValidEmail,
+    api, toast, esc, icon, isValidEmail, setToken, logout, refreshMe,
+    getMe: () => me,
+    getConfig: () => cfg,
     current: () => ({
       to: chips.to.filter((c) => c.status === 'ok').map((c) => c.email),
       cc: chips.cc.filter((c) => c.status === 'ok').map((c) => c.email),
@@ -1026,16 +1110,25 @@
     },
   };
 
+  // ================= Installable app (PWA / Android APK) =================
+  if ('serviceWorker' in navigator && location.protocol === 'https:') {
+    navigator.serviceWorker.register('sw.js').catch(() => { /* app still works without it */ });
+  }
+
   // ================= Boot =================
   async function boot() {
     try { cfg = { ...cfg, ...(await api('/api/config')) }; } catch (err) { toast(err.message, 'err', 8000); }
     $('#dropHint').textContent = `Max ${cfg.maxFiles} files · ${cfg.maxTotalMB} MB total`;
     $('#attachTip').dataset.tip = `Up to ${cfg.maxFiles} files, ${cfg.maxTotalMB} MB in total. .exe/.bat/.js files are blocked by email providers.`;
-    setupSenders();
+    window.UI.setPasswordRules(cfg.passwordRules);
+    refreshRegisterRules();
+    $('#authTabs').classList.toggle('hidden', !cfg.registrationOpen);
+    switchAuthTab('login');
     const draft = readDraft();
     resetForm(false);
     applyDraft(draft);
-    if (cfg.authEnabled && !token) showLogin(); else showApp();
+    if (token) await enterApp();
+    if (!me) showLogin();
   }
   boot();
 })();
