@@ -58,8 +58,15 @@
     requestAnimationFrame(() => box.classList.add('show'));
   }
 
+  // Only phones and the installed/Android app get the prompt. On a computer the browser simply loads
+  // the new version the next time the page is opened or refreshed (pages are never cached for long).
+  const onMobile = () => window.matchMedia('(display-mode: standalone)').matches
+    || window.navigator.standalone === true // iPhone home-screen app
+    || document.referrer.startsWith('android-app://') // the Android app (TWA)
+    || /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent);
+
   async function check() {
-    if (!running) return;
+    if (!running || !onMobile()) return;
     const live = await liveVersion();
     if (live && live !== running) showPrompt(live);
   }
