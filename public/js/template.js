@@ -29,7 +29,8 @@
   }
 
   // Plain, specific wording – no filler phrases, so it reads like a person wrote it.
-  function generate(p, channel, tone) {
+  // `target` (optional) = { title, company } of one job: the email then applies for that job by name.
+  function generate(p, channel, tone, target) {
     const name = clean(p.name);
     const first = name.split(' ')[0];
     const role = clean(p.role);
@@ -45,6 +46,9 @@
       '30': 'My notice period is 30 days.', '60': 'My notice period is 60 days.', '90': 'My notice period is 90 days.' }[p.notice] || '');
     const contact = [p.phone, p.link].filter(Boolean);
     const sign = (word) => [word, name, ...contact].join('\n');
+    const jobTitle = target ? clean(target.title) : '';
+    const jobAt = target && clean(target.company) ? ` at ${clean(target.company)}` : '';
+    const askFor = jobTitle ? `I'm writing to apply for the ${jobTitle} role${jobAt}.` : `I'm writing to ask about ${role} openings at your company.`;
     const lines = (arr) => arr.filter((l) => l !== null && l !== undefined && l !== false).join('\n').replace(/\n{3,}/g, '\n\n').trim();
 
     // ---------- WhatsApp ----------
@@ -70,10 +74,10 @@
     let intro;
     let work;
     if (fresher) {
-      intro = `I'm writing to ask about ${role} openings at your company. ${qual ? `I recently completed my ${qual}, and I'm` : `I'm`} looking for my first full-time role in this area.`;
+      intro = `${askFor} ${qual ? `I recently completed my ${qual}, and I'm` : `I'm`} looking for my first full-time role in this area.`;
       work = main.length ? `Through college projects and self-study I've worked with ${joinWords(main)}${extra.length ? `, and I've also used ${joinWords(extra)}` : ''}.` : null;
     } else {
-      intro = `I'm writing to ask about ${role} openings at your company. I have ${expWords} of experience as ${article(role)} ${role}${company ? `, and I'm currently working at ${company}` : ''}.`;
+      intro = `${askFor} I have ${expWords} of experience as ${article(role)} ${role}${company ? `, and I'm currently working at ${company}` : ''}.`;
       work = main.length ? `Most of my day-to-day work involves ${joinWords(main)}.${extra.length ? ` I'm also comfortable with ${joinWords(extra)}.` : ''}` : null;
     }
 
@@ -82,6 +86,7 @@
       body = lines([
         'Dear Hiring Manager,',
         '',
+        jobTitle ? askFor : null,
         fresher
           ? `I'm a ${qual ? qual + ' ' : ''}fresher looking for ${article(role)} ${role} role${main.length ? `, with hands-on practice in ${joinWords(main)}` : ''}.`
           : `I'm ${article(role)} ${role} with ${expWords} of experience${main.length ? ` in ${joinWords(main)}` : ''}, and I'm looking for a new role.`,
@@ -94,7 +99,9 @@
       body = lines([
         'Hi,',
         '',
-        fresher
+        jobTitle
+          ? `I saw your opening for ${jobTitle}${jobAt} and I'd like to apply. ${fresher ? `${qual ? `I've just finished my ${qual} and ` : ''}I'm keen to start my career in this field.` : `I've been working as ${article(role)} ${role} for ${expWords}${company ? `, currently at ${company}` : ''}.`}`
+          : fresher
           ? `I wanted to check if your team has any openings for ${article(role)} ${role}. ${qual ? `I've just finished my ${qual} and ` : ''}I'm keen to start my career in this field.`
           : `I wanted to check if your team is hiring for ${article(role)} ${role}. I've been working in this role for ${expWords}${company ? `, currently at ${company}` : ''}.`,
         '',
@@ -122,7 +129,22 @@
     return { subject, body: body.replace(/ +\n/g, '\n') };
   }
 
-  window.JobTemplate = { generate };
+  // The job details the user saved with "Generate message" (name, role and skills filled), or null.
+  function savedProfile() {
+    try {
+      const profile = JSON.parse(localStorage.getItem(KEY) || 'null');
+      return profile && clean(profile.name) && clean(profile.role) && skillList(profile.skills).length ? profile : null;
+    } catch { return null; }
+  }
+  // Email text for applying to one job with the saved details; null when nothing is saved.
+  function forJob(job) {
+    const profile = savedProfile();
+    if (!profile) return null;
+    const tone = profile.tone || (document.querySelector('input[name=tplTone]:checked') || {}).value || 'formal';
+    return generate(profile, 'email', tone, job);
+  }
+
+  window.JobTemplate = { generate, savedProfile, forJob };
 
   // ---------- UI ----------
   const form = $('#tplBox');

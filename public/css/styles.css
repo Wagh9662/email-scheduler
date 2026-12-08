@@ -783,6 +783,87 @@ input[type=checkbox], input[type=radio] { accent-color: var(--primary); }
   #jfSetupPane .grid-2 > .fl + .fl { margin-top: 14px; }
 }
 
+/* saved documents: toggle chips (compose, templates, apply popups) and the list in Job finder → Setup */
+.doc-chips { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; min-height: 30px; min-width: 0; }
+.doc-chip { display: inline-flex; align-items: center; gap: 6px; max-width: 100%; }
+.doc-chip span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 220px; }
+.doc-chip .i { width: 14px; height: 14px; flex: none; }
+.chip-btn[aria-pressed="true"] { background: var(--primary-soft); border-color: var(--primary); color: var(--primary-ink); font-weight: 600; }
+[data-doc-upload] { cursor: pointer; }
+[data-doc-upload].busy { opacity: .6; pointer-events: none; }
+.doc-attach { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; margin-bottom: 8px; }
+.doc-attach-lbl { display: inline-flex; align-items: center; gap: 6px; font-size: 12.5px; font-weight: 600; color: var(--text-2); white-space: nowrap; cursor: help; }
+.doc-attach-lbl .i { width: 15px; height: 15px; color: var(--primary); }
+.doc-attach > #composeDocs { flex: 1 1 240px; min-width: 0; }
+.doc-attach > .field-msg { flex-basis: 100%; margin-top: 0; }
+.doc-list:empty { display: none; }
+.doc-list .doc-empty { padding: 10px 12px; border-style: dashed; line-height: 1.4; }
+.doc-star.on { color: var(--warn); border-color: var(--warn-line); background: var(--warn-soft); }
+.doc-star.on .i { fill: currentColor; }
+.doc-manage-foot { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin-top: 8px; }
+.jf-docs { margin: 16px 0 4px; padding: 14px; border: 1px solid var(--line); border-radius: var(--radius-md); background: var(--surface-2); }
+.jf-sub { display: flex; align-items: center; gap: 8px; margin: 0 0 4px; font-size: 14px; font-weight: 650; }
+.jf-sub .i { color: var(--primary); }
+.jf-docs > p { margin: 0 0 6px; line-height: 1.5; }
+.inline-i { width: 13px; height: 13px; vertical-align: -2px; color: var(--warn); }
+/* job cards: bulk selection + known HR address */
+.jf-lead { display: flex; flex-direction: column; align-items: center; gap: 6px; }
+.jf-pick { display: grid; place-items: center; width: 36px; height: 30px; cursor: pointer; border-radius: 8px; }
+.jf-pick:hover { background: var(--primary-soft); }
+.jf-pick input { width: 18px; height: 18px; margin: 0; accent-color: var(--primary); cursor: pointer; }
+.jf-job.picked { border-color: var(--primary); box-shadow: inset 0 0 0 1px var(--primary); }
+.jf-hr { display: flex; gap: 6px; align-items: flex-start; margin-top: 8px; font-size: 12.5px; color: var(--text-2); overflow-wrap: anywhere; }
+.jf-hr .i { color: var(--primary); flex: none; width: 14px; height: 14px; margin-top: 2px; }
+.jf-selectrow { flex: none; display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin: -4px 0 8px; min-height: 28px; }
+.jf-selectrow .check-row { margin-top: 0; }
+.jf-bulkbar { flex-basis: 100%; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding: 8px 10px 8px 14px; border-radius: var(--radius-md); background: var(--primary-soft); border: 1px solid var(--primary-line); }
+.jf-bulk-text { flex: 1 1 160px; font-size: 13px; color: var(--primary-ink); font-variant-numeric: tabular-nums; }
+/* HR contacts tab */
+.jf-hr-intro { flex: none; margin: 0 0 2px; line-height: 1.5; }
+.hr-add { flex: none; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto; gap: 0 10px; align-items: start; }
+.hr-add > .btn { margin-top: 39px; min-height: var(--field-h); }
+#hrMsg:not(:empty) { margin-top: 8px; }
+.hr-search { flex: none; margin: 14px 0 10px; }
+.hr-list { list-style: none; margin: 0; padding: 0 8px 0 0; margin-right: -8px; display: grid; align-content: start; gap: 8px; overflow-y: auto; overscroll-behavior: contain; flex: 1 1 auto; min-height: 0; }
+.hr-item { display: grid; grid-template-columns: minmax(0, 1fr) auto auto auto; gap: 12px; align-items: center; padding: 10px 12px; border: 1px solid var(--line); border-radius: var(--radius-sm); background: #fff; }
+.hr-main { min-width: 0; }
+.hr-company { font-weight: 650; overflow-wrap: anywhere; }
+.hr-email { font-size: 13px; overflow-wrap: anywhere; }
+.hr-date { white-space: nowrap; }
+/* Apply by email popups */
+.fl > .fl-label { font-size: 13px; font-weight: 600; color: var(--text-2); }
+.ap-job { display: flex; gap: 10px; align-items: flex-start; padding: 10px 12px; border-radius: var(--radius-md); background: var(--primary-soft); color: var(--primary-ink); }
+.ap-job > div { display: flex; flex-direction: column; min-width: 0; overflow-wrap: anywhere; }
+.ap-job .muted { font-size: 12.5px; }
+.ap-job .i { flex: none; margin-top: 2px; }
+.ap-hint { display: flex; gap: 6px; align-items: flex-start; font-size: 12.5px; color: var(--muted); }
+.ap-hint .i { width: 14px; height: 14px; flex: none; margin-top: 2px; }
+.ap-save { margin-top: 0; }
+.ap-when { align-self: flex-start; }
+.ap-later .input { max-width: 280px; }
+.ap-plan { display: flex; gap: 8px; align-items: flex-start; padding: 10px 12px; border-radius: var(--radius-md); background: var(--info-soft); color: var(--info); font-size: 13px; }
+.ap-plan .i { flex: none; margin-top: 1px; }
+.warn-text { color: var(--warn); font-weight: 600; }
+.ap-ph { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin-top: 8px; }
+.ap-grid > .fl { margin-top: 14px; }
+#bkResult > p { margin: 14px 0 8px; font-weight: 600; }
+.ap-skipped { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+.ap-skipped li { display: flex; gap: 8px; align-items: flex-start; padding: 8px 10px; border-radius: var(--radius-sm); background: var(--warn-soft); color: var(--warn-ink); overflow-wrap: anywhere; }
+.ap-skipped .i { flex: none; margin-top: 2px; }
+#apMsg:not(:empty), #bkMsg:not(:empty) { margin-top: 12px; }
+@media (max-width: 640px) {
+  #jfHrPane { overflow-y: auto; overscroll-behavior: contain; margin: 0 -14px; padding: 0 14px; }
+  .hr-list { overflow: visible; flex: none; margin-right: 0; padding-right: 0; }
+  #jfHrPane .hist-foot { position: sticky; bottom: 0; background: #fff; padding: 10px 0 2px; margin-top: 10px; }
+  .hr-add { grid-template-columns: minmax(0, 1fr); }
+  .hr-add > .btn { margin-top: 12px; }
+  .hr-item { grid-template-columns: auto minmax(0, 1fr) auto; gap: 8px 10px; }
+  .hr-main { grid-column: 1 / -1; }
+  .jf-bulkbar .btn { flex: 1 1 auto; }
+  .ap-later .input { max-width: none; }
+  .doc-chip span { max-width: 180px; }
+}
+
 /* ---------- 13. feedback ---------- */
 #tooltip {
   position: fixed; z-index: 3000; max-width: 280px; padding: 7px 10px; border-radius: 8px; background: #111827; color: #fff;

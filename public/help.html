@@ -7,8 +7,8 @@
 <meta name="description" content="Step-by-step guide to Email Scheduler: email set-up, scheduling, templates, WhatsApp, Job finder, invites and account." />
 <meta name="theme-color" content="#4f46e5" />
 <link rel="icon" type="image/svg+xml" href="favicon.svg" />
-<link rel="stylesheet" href="css/styles.css?v=2026.12.08-1244" />
-<link rel="stylesheet" href="css/help.css?v=2026.12.08-1244" />
+<link rel="stylesheet" href="css/styles.css?v=2026.12.08-1307" />
+<link rel="stylesheet" href="css/help.css?v=2026.12.08-1307" />
 </head>
 <body class="help-page">
 
@@ -301,7 +301,8 @@
         <li><b>Turn on job alerts</b> on Naukri, LinkedIn, Indeed, Foundit (or any portal) for the roles you want, sent to your Gmail.</li>
         <li><b>Create a Gmail App Password</b>: Google Account → Security → 2-Step Verification → <a href="https://myaccount.google.com/apppasswords" target="_blank" rel="noopener">App passwords</a>. It has 16 letters. Also make sure <b>IMAP is on</b> in Gmail settings (Forwarding and POP/IMAP).</li>
         <li>Enter your Gmail address and App Password, then tap <span class="ui"><svg class="i"><use href="#i-server"/></svg>Test Gmail connection</span>.</li>
-        <li><b>Upload your resume (PDF)</b> – the app picks out your skills and fills in <i>Roles &amp; skills you want</i>. Edit the list freely. The resume file itself is not stored.</li>
+        <li><b>Upload your resume (PDF)</b> – the app picks out your skills and fills in <i>Roles &amp; skills you want</i>. Edit the list freely. This scan does not keep the file.</li>
+        <li><b>Your resume &amp; documents:</b> save up to 3 files (PDF, DOC or DOCX, max 5 MB each). Star one as your <b>default</b> – it is attached automatically when you apply by email. In the compose form, <span class="ui"><svg class="i"><use href="#i-clip"/></svg>Attach my resume</span> adds saved documents without uploading them again, and saved templates remember them.</li>
         <li>Add preferred cities, words to hide (e.g. "night shift"), your experience, and whether remote is fine.</li>
         <li>Choose the <b>daily summary</b> time and how to get it (WhatsApp to yourself, email to yourself, or off). Switch on <b>Find jobs automatically</b> and tap <span class="ui primary">Save</span>.</li>
       </ol>
@@ -311,7 +312,9 @@
         <li><b>Match score (0–100%) with reasons</b>, such as "Title matches: qa engineer", "In your city", "Remote", "Experience fits". Tick <b>Strong matches only</b> to see 70%+ jobs. Jobs that look like paid or fake offers are flagged.</li>
         <li><span class="ui primary"><svg class="i"><use href="#i-external"/></svg>Open &amp; apply</span> opens the job on the portal; afterwards the app asks "Did you apply?".</li>
         <li><span class="ui"><svg class="i"><use href="#i-check"/></svg>Mark applied</span> moves it to Applied. <span class="ui">Ignore</span> hides it (you can restore it later).</li>
-        <li><span class="ui"><svg class="i"><use href="#i-mail"/></svg>Email HR</span> fills the subject in the compose form – add the HR address, attach your resume and schedule.</li>
+        <li><span class="ui"><svg class="i"><use href="#i-mail"/></svg>Apply by email</span> opens a small popup for that job: the HR address is filled in when the app knows it (it shows where it came from – the job alert, your Gmail, an earlier email or a saved contact), plus a ready subject and message. Tap <span class="ui primary"><svg class="i"><use href="#i-send"/></svg>Send now</span> or pick a time and <span class="ui"><svg class="i"><use href="#i-calendar"/></svg>Schedule</span>. The job then shows as <b>Applied</b> and the email appears in <b>Scheduled &amp; sent</b>.</li>
+        <li><b>Bulk apply:</b> tick several jobs (or <b>Select all on this page</b>) and tap <span class="ui primary">Apply to N selected</span>. One subject and message are used for all, with <code>{title}</code>, <code>{company}</code>, <code>{location}</code> and <code>{name}</code> filled in per job. Emails go out one by one with a gap (3 minutes by default); jobs without a known HR email are skipped and listed.</li>
+        <li><b>HR contacts</b> (Job finder → HR contacts): the HR addresses the app knows, per company, with where each came from. Search, add one yourself (company + email) or delete one. Addresses you apply to are saved here automatically.</li>
         <li><b>Reply detection:</b> when someone replies to an application you sent from this app, the job shows as <b>Replied</b> and you get a message.</li>
         <li>Gmail is checked <b>every hour</b>; tap <span class="ui primary"><svg class="i"><use href="#i-refresh"/></svg>Check now</span> to check straight away. The daily summary lists new jobs, strong matches, emails sent and replies.</li>
       </ul>

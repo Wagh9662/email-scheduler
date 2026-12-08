@@ -11,12 +11,16 @@
   const state = { status: 'all', portal: '', search: '', strong: false, page: 1, pages: 1 };
   let settings = null;
   let listRequest = 0;
+  let pageItems = new Map(); // id -> job on the page shown now
+  const selected = new Map(); // id -> job ticked for bulk apply (kept across pages)
 
   // ---------- tabs ----------
   function showTab(tab) {
     $$('[data-jf-tab]').forEach((b) => { b.classList.toggle('active', b.dataset.jfTab === tab); b.setAttribute('aria-selected', String(b.dataset.jfTab === tab)); });
     $('#jfJobsPane').classList.toggle('hidden', tab !== 'jobs');
     setupForm.classList.toggle('hidden', tab !== 'setup');
+    $('#jfHrPane').classList.toggle('hidden', tab !== 'hr');
+    document.dispatchEvent(new CustomEvent('jf:tab', { detail: tab }));
   }
   $$('[data-jf-tab]').forEach((b) => b.addEventListener('click', () => showTab(b.dataset.jfTab)));
 
@@ -39,6 +43,9 @@
   document.addEventListener('es:logout', () => {
     settings = null;
     listRequest += 1;
+    pageItems = new Map();
+    selected.clear();
+    renderSelection();
     $('#jfList').innerHTML = '';
     $('#jfStatus').innerHTML = '';
     $('#jobFinderDot').classList.add('hidden');
@@ -82,15 +89,20 @@
     $('#jfPage').textContent = `Page ${data.page} of ${data.pages}`;
     $('#jfPrev').disabled = data.page <= 1;
     $('#jfNext').disabled = data.page >= data.pages;
+    pageItems = new Map(data.items.map((job) => [job.id, job]));
     if (!data.items.length) {
+      renderSelection();
       // counts cover all of the user's jobs (no filters): any job at all means the filters hide them.
       const first = !settings.lastCheckAt && !Object.values(c).some(Boolean);
       $('#jfList').innerHTML = `<div class="empty">${icon('briefcase')}${first ? 'No jobs yet. Press <b>Check now</b> to read your job alerts.' : 'No jobs match these filters.'}</div>`;
       return;
     }
     $('#jfList').innerHTML = data.items.map((job) => `
-      <article class="jf-job ${esc(job.status)}" data-id="${esc(job.id)}">
-        <div class="jf-score ${scoreClass(job.score)}" data-tip="${esc((job.reasons || []).join(' · ') || 'No keyword in the title')}"><b>${Number(job.score) || 0}</b><span>%</span></div>
+      <article class="jf-job ${esc(job.status)}${selected.has(job.id) ? ' picked' : ''}" data-id="${esc(job.id)}">
+        <div class="jf-lead">
+          <label class="jf-pick" data-tip="Select for bulk apply"><input type="checkbox" data-pick ${selected.has(job.id) ? 'checked' : ''} aria-label="Select ${esc(job.title)}" /></label>
+          <div class="jf-score ${scoreClass(job.score)}" data-tip="${esc((job.reasons || []).join(' · ') || 'No keyword in the title')}"><b>${Number(job.score) || 0}</b><span>%</span></div>
+        </div>
         <div class="jf-main">
           <a class="jf-title" href="${esc(safeUrl(job.url))}" target="_blank" rel="noopener" data-open="${esc(job.id)}">${esc(job.title)}</a>
           <div class="jf-meta">${esc(job.company || '')}${job.location ? ` · ${esc(job.location)}` : ''}${job.experience ? ` · ${esc(job.experience)}` : ''}</div>
@@ -102,6 +114,7 @@
             <span class="muted small">${esc(formatDate(job.receivedAt))}</span>
           </div>
           ${job.matched && job.matched.length ? `<div class="jf-why">${icon('check')}Matches: ${esc(job.matched.join(', '))}</div>` : ''}
+          ${hrLine(job)}
           ${job.scam ? `<div class="jf-scam">${icon('alert')}${esc(job.scam)}</div>` : ''}
         </div>
         <div class="jf-actions">
@@ -109,11 +122,54 @@
           ${job.status === 'applied' || job.status === 'replied'
     ? `<button type="button" class="btn ghost sm" data-status="new">Undo applied</button>`
     : `<button type="button" class="btn ghost sm" data-status="applied">${icon('check')}Mark applied</button>`}
-          <button type="button" class="btn ghost sm" data-email>${icon('mail')}Email HR</button>
+          <button type="button" class="btn ghost sm" data-email>${icon('mail')}Apply by email</button>
           ${job.status === 'ignored' ? '<button type="button" class="btn ghost sm" data-status="new">Restore</button>' : '<button type="button" class="act" data-status="ignored">Ignore</button>'}
         </div>
       </article>`).join('');
+    renderSelection();
   }
+
+  // "HR: hr@acme.example · found in the job alert" under the job, when an address is known.
+  function hrLine(job) {
+    if (!job.hrEmail) return '';
+    const source = window.HrContacts.sourceOf(job.hrEmailSource);
+    return `<div class="jf-hr">${icon('mail')}<span>HR: <b>${esc(job.hrEmail)}</b>${source ? ` <span class="muted">· ${esc(source.hint)}</span>` : ''}</span></div>`;
+  }
+
+  // ---------- selection + bulk apply ----------
+  function renderSelection() {
+    const count = selected.size;
+    const withEmail = [...selected.values()].filter((job) => job.hrEmail).length;
+    const onPage = [...pageItems.keys()];
+    const pickedOnPage = onPage.filter((id) => selected.has(id)).length;
+    const all = $('#jfSelectAll');
+    all.checked = onPage.length > 0 && pickedOnPage === onPage.length;
+    all.indeterminate = pickedOnPage > 0 && pickedOnPage < onPage.length;
+    all.disabled = !onPage.length;
+    $('#jfSelInfo').textContent = count ? `${count} selected${count > pickedOnPage ? ` (${count - pickedOnPage} on other pages)` : ''}` : '';
+    $('#jfBulkBar').classList.toggle('hidden', !count);
+    $('#jfBulkText').innerHTML = count ? `<b>${count}</b> selected · <b>${withEmail}</b> with HR email` : '';
+    const apply = $('#jfBulkApply');
+    apply.querySelector('span').textContent = `Apply to ${count} selected`;
+    apply.disabled = count > window.JobApply.MAX_BULK;
+    apply.dataset.tip = count > window.JobApply.MAX_BULK ? `Select at most ${window.JobApply.MAX_BULK} jobs.` : 'Same subject and message for all, one email every few minutes';
+  }
+  function pick(id, on) {
+    const job = pageItems.get(id);
+    if (on && job) selected.set(id, job); else selected.delete(id);
+    const card = $(`.jf-job[data-id="${CSS.escape(id)}"]`);
+    if (card) { card.classList.toggle('picked', on); card.querySelector('[data-pick]').checked = on; }
+  }
+  $('#jfSelectAll').addEventListener('change', (e) => {
+    pageItems.forEach((job, id) => pick(id, e.target.checked));
+    renderSelection();
+  });
+  $('#jfBulkClear').addEventListener('click', () => { [...selected.keys()].forEach((id) => pick(id, false)); renderSelection(); });
+  $('#jfBulkApply').addEventListener('click', () => { if (selected.size) window.JobApply.openBulk([...selected.values()]); });
+  // An application went out: jobs are now "applied"; start a fresh selection.
+  document.addEventListener('jf:applied', () => { selected.clear(); loadPosts(); });
+  // A contact was added or deleted: HR emails on the cards may change.
+  document.addEventListener('hr:changed', () => { if (settings) loadPosts(); });
 
   async function setStatus(id, status) {
     try {
@@ -125,26 +181,15 @@
     }
   }
 
-  // "Email HR": fill the compose form with a subject for this job and close the finder.
-  function emailHr(card) {
-    const me = ES().getMe();
-    const title = card.querySelector('.jf-title').textContent.trim();
-    const company = (card.querySelector('.jf-meta').textContent.split(' · ')[0] || '').trim();
-    const name = me && me.user ? me.user.name : '';
-    const subject = $('#subject');
-    subject.value = `Application for ${title}${name ? ` – ${name}` : ''}`.slice(0, 255);
-    subject.dispatchEvent(new Event('input', { bubbles: true }));
-    window.UI.closeModal(modal, true);
-    $('#to-input').focus();
-    ES().toast(`Subject filled for ${company || 'this job'}. Add the HR email in To, attach your resume and schedule.`, 'ok', 7000);
-  }
 
   $('#jfList').addEventListener('click', (e) => {
     const card = e.target.closest('.jf-job');
     if (!card) return;
+    const pickBox = e.target.closest('[data-pick]');
+    if (pickBox) { pick(card.dataset.id, pickBox.checked); renderSelection(); return; }
     const statusBtn = e.target.closest('[data-status]');
     if (statusBtn) { setStatus(card.dataset.id, statusBtn.dataset.status); return; }
-    if (e.target.closest('[data-email]')) { emailHr(card); return; }
+    if (e.target.closest('[data-email]')) { const job = pageItems.get(card.dataset.id); if (job) window.JobApply.openOne(job); return; }
     if (e.target.closest('[data-open]') && !card.classList.contains('applied')) {
       // after opening the portal, offer a one-tap "mark applied"
       setTimeout(() => {
@@ -195,6 +240,7 @@
     $('#jfRemote').checked = settings.remoteOk !== false;
     $('#jfResumeName').textContent = settings.resumeName ? `Last used: ${settings.resumeName}` : '';
   }
+  window.Docs.manager($('#jfDocs'));
   const formValues = () => ({
     enabled: $('#jfEnabled').checked, gmail: $('#jfGmail').value.trim(), password: $('#jfPassword').value,
     keywords: $('#jfKeywords').value, cities: $('#jfCities').value, exclude: $('#jfExclude').value,

@@ -13,6 +13,8 @@
   const esc = (s) => ES().esc(s);
   // "1 email" / "3 emails"
   const emailCount = (count) => `${count} email${count === 1 ? '' : 's'}`;
+  // " · 2 documents" for templates that attach saved documents
+  const docCount = (t) => { const n = (t.documentIds || []).length; return n ? ` · ${n} document${n === 1 ? '' : 's'}` : ''; };
   const fmt = (d) => new Date(d).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' });
 
   function readLocal() {
@@ -119,7 +121,7 @@
     const sel = $('#savedSelect');
     const current = sel.value;
     sel.innerHTML = `<option value="">${list.length ? `Saved templates (${list.length})…` : 'No saved templates yet'}</option>` +
-      list.map((t) => `<option value="${esc(t.id)}">${esc(t.name)} · ${emailCount(t.to.length + t.cc.length + t.bcc.length)}${t.job ? ' · job details' : ''}</option>`).join('');
+      list.map((t) => `<option value="${esc(t.id)}">${esc(t.name)} · ${emailCount(t.to.length + t.cc.length + t.bcc.length)}${docCount(t)}${t.job ? ' · job details' : ''}</option>`).join('');
     if (list.some((t) => t.id === current)) sel.value = current;
   }
   $('#savedUse').addEventListener('click', () => {
@@ -138,7 +140,7 @@
     }
     ES().apply(t, how);
     if (t.job) applyJob(t.job);
-    ES().toast(`"${t.name}" loaded: ${t.to.length} in To${t.cc.length ? `, ${t.cc.length} CC` : ''}${t.bcc.length ? `, ${t.bcc.length} BCC` : ''}${t.job ? ' + job details' : ''}. You can still add or remove emails before scheduling.`);
+    ES().toast(`"${t.name}" loaded: ${t.to.length} in To${t.cc.length ? `, ${t.cc.length} CC` : ''}${t.bcc.length ? `, ${t.bcc.length} BCC` : ''}${docCount(t).replace(' · ', ' + ')}${t.job ? ' + job details' : ''}. You can still add or remove emails before scheduling.`);
     closeModal();
   }
   $('#savedSaveCurrent').addEventListener('click', async () => {
@@ -151,7 +153,7 @@
     const t = { id: existing ? existing.id : undefined, name, ...cur, job: readJob(), updatedAt: new Date().toISOString() };
     try {
       await persist(existing ? list.map((x) => (x.id === existing.id ? t : x)) : [...list, t]);
-      ES().toast(`Saved "${name}" (${emailCount(cur.to.length + cur.cc.length + cur.bcc.length)}${t.job ? ' + job details' : ''}).`);
+      ES().toast(`Saved "${name}" (${emailCount(cur.to.length + cur.cc.length + cur.bcc.length)}${docCount(t).replace(' · ', ' + ')}${t.job ? ' + job details' : ''}).`);
     } catch (e) { ES().toast(e.message, 'err'); }
   });
 
@@ -179,7 +181,7 @@
     $('#savedList').innerHTML = shown.length ? shown.map((t) => `
       <li data-id="${esc(t.id)}" class="${t.id === editingId ? 'active' : ''}">
         <div class="nm">${esc(t.name)}${t.job ? '<span class="job-tag">JOB</span>' : ''}</div>
-        <div class="meta">${t.to.length} To${t.cc.length ? ` · ${t.cc.length} CC` : ''}${t.bcc.length ? ` · ${t.bcc.length} BCC` : ''} · ${fmt(t.updatedAt)}</div>
+        <div class="meta">${t.to.length} To${t.cc.length ? ` · ${t.cc.length} CC` : ''}${t.bcc.length ? ` · ${t.bcc.length} BCC` : ''}${docCount(t)} · ${fmt(t.updatedAt)}</div>
       </li>`).join('') : `<li class="muted small">${list.length ? 'No match.' : 'No templates yet.'}</li>`;
   }
   $('#savedFilter').addEventListener('input', renderList);
@@ -192,6 +194,13 @@
   $('#savedNew').addEventListener('click', () => {
     if (dirty && !confirm('Discard unsaved changes?')) return;
     openEditor('new');
+  });
+
+  // Saved documents attached by the template being edited.
+  const editorDocs = window.Docs.picker($('#sv-docs'), {
+    labelledBy: 'sv-docs-lbl',
+    emptyText: 'No saved documents yet.',
+    onChange: () => { if (editingId) { dirty = true; $('#sv-status').textContent = 'Unsaved changes'; } },
   });
 
   function openEditor(id) {
@@ -208,6 +217,8 @@
     $('#sv-subject').value = t.subject || '';
     $('#sv-body').value = t.body || '';
     editingJob = id === 'new' ? readJob() : (t.job || null);
+    editorDocs.set(id === 'new' ? ES().current().documentIds : (t.documentIds || []));
+    dirty = false; // setting the chips is not a change
     showEditingJob();
     $('#sv-delete').classList.toggle('hidden', id === 'new');
     $('#sv-status').textContent = id === 'new' ? 'New template' : `Last saved ${fmt(t.updatedAt)}`;
@@ -239,6 +250,7 @@
       name, to: to.valid, cc: ccOnly, bcc: bccOnly,
       subject: $('#sv-subject').value.trim(), body: $('#sv-body').value,
       job: editingJob,
+      documentIds: editorDocs.get(),
       updatedAt: new Date().toISOString(),
     };
   }

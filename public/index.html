@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
-<meta name="app-version" content="2026.12.08-1244" />
+<meta name="app-version" content="2026.12.08-1307" />
 <title>Email Scheduler</title>
 <link rel="icon" type="image/svg+xml" href="favicon.svg" />
 <link rel="manifest" href="manifest.webmanifest" />
@@ -12,7 +12,7 @@
 <meta name="mobile-web-app-capable" content="yes" />
 <meta name="apple-mobile-web-app-capable" content="yes" />
 <meta name="apple-mobile-web-app-title" content="Scheduler" />
-<link rel="stylesheet" href="css/styles.css?v=2026.12.08-1244" />
+<link rel="stylesheet" href="css/styles.css?v=2026.12.08-1307" />
 </head>
 <body>
 
@@ -57,6 +57,7 @@
     <symbol id="i-shield" viewBox="0 0 24 24"><path d="M12 3 4 6v6c0 4.5 3.4 8.3 8 9 4.6-.7 8-4.5 8-9V6z"/><path d="m9 12 2 2 4-4"/></symbol>
     <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
     <symbol id="i-sliders" viewBox="0 0 24 24"><path d="M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12M20 18h0"/><circle cx="16" cy="6" r="2"/><circle cx="10" cy="12" r="2"/><circle cx="18" cy="18" r="2"/></symbol>
+    <symbol id="i-star" viewBox="0 0 24 24"><path d="m12 3 2.8 5.7 6.2.9-4.5 4.4 1 6.2L12 17.3 6.5 20.2l1-6.2L3 9.6l6.2-.9z"/></symbol>
     <symbol id="i-list" viewBox="0 0 24 24"><path d="M9 6h11M9 12h11M9 18h11"/><path d="M4 6h.01M4 12h.01M4 18h.01"/></symbol>
   </defs>
 </svg>
@@ -379,6 +380,11 @@
           </label>
           <span class="count" id="files-count"></span>
         </div>
+        <div class="doc-attach" id="f-documentIds">
+          <span class="doc-attach-lbl" id="composeDocsLbl" data-tip="Your saved resume / documents – tap to attach them without uploading again. Manage them in Job finder → Setup."><svg class="i"><use href="#i-clip"/></svg> Attach my resume</span>
+          <div id="composeDocs"></div>
+          <div class="field-msg" id="documentIds-msg"></div>
+        </div>
         <div class="dropzone" id="dropzone" tabindex="0" role="button" data-tip="Click or drag files here">
           <svg class="i lg"><use href="#i-upload"/></svg>
           <div><b>Click to choose</b> or drag &amp; drop files</div>
@@ -503,6 +509,8 @@
           <input id="sv-subject" class="input" maxlength="255" />
           <label class="lbl" for="sv-body">Message <span class="muted small">(optional)</span></label>
           <textarea id="sv-body" class="input" rows="5"></textarea>
+          <span class="lbl" id="sv-docs-lbl"><svg class="i"><use href="#i-clip"/></svg> Attach saved documents <span class="muted small">(optional)</span></span>
+          <div id="sv-docs"></div>
           <div class="sv-job">
             <div class="label-row" style="margin:12px 0 6px">
               <span class="lbl"><svg class="i"><use href="#i-zap"/></svg> Job application details <span class="muted small">(optional)</span></span>
@@ -628,6 +636,7 @@
       <div class="jf-tabs" role="tablist">
         <button type="button" role="tab" aria-selected="true" class="jf-tab active" data-jf-tab="jobs">Jobs</button>
         <button type="button" role="tab" aria-selected="false" class="jf-tab" data-jf-tab="setup">Setup</button>
+        <button type="button" role="tab" aria-selected="false" class="jf-tab" data-jf-tab="hr">HR<span class="hide-sm"> contacts</span></button>
       </div>
       <button type="button" class="icon-btn" data-close aria-label="Close"><svg class="i"><use href="#i-x"/></svg></button>
     </div>
@@ -645,8 +654,17 @@
         <label class="jf-strong"><input type="checkbox" id="jfStrong" /> Strong matches only</label>
         <button type="button" class="btn primary sm" id="jfCheckNow"><svg class="i"><use href="#i-refresh"/></svg> Check now</button>
       </div>
+      <div class="jf-selectrow">
+        <label class="check-row"><input type="checkbox" id="jfSelectAll" /> Select all on this page</label>
+        <span class="muted small" id="jfSelInfo"></span>
+      </div>
       <div class="jf-list" id="jfList"></div>
       <div class="hist-foot">
+        <div class="jf-bulkbar hidden" id="jfBulkBar" role="region" aria-label="Selected jobs">
+          <span class="jf-bulk-text" id="jfBulkText" aria-live="polite"></span>
+          <button type="button" class="btn ghost sm" id="jfBulkClear">Clear</button>
+          <button type="button" class="btn primary sm" id="jfBulkApply"><svg class="i"><use href="#i-send"/></svg> <span>Apply to selected</span></button>
+        </div>
         <span class="muted small" id="jfInfo"></span>
         <div class="top-actions pager">
           <button type="button" class="btn ghost sm" id="jfPrev">« Prev</button>
@@ -669,7 +687,12 @@
         <div class="fl" id="f-jfPassword"><label for="jfPassword">Gmail App Password <span class="req">*</span></label><div class="pw-wrap"><input id="jfPassword" class="input" type="password" placeholder="16 letters" autocomplete="off" maxlength="40" /><button type="button" class="eye-btn" data-eye="jfPassword" aria-label="Show password"><svg class="i"><use href="#i-eye"/></svg></button></div><div class="field-msg"></div></div>
       </div>
       <div class="jf-row-actions"><button type="button" class="btn ghost sm" id="jfTest"><svg class="i"><use href="#i-server"/></svg> Test Gmail connection</button><div class="field-msg" id="jfTestMsg" role="status"></div></div>
-      <div class="fl"><label for="jfResume">Resume (PDF) – fills in your skills</label>
+      <section class="jf-docs" aria-labelledby="jfDocsTitle">
+        <h3 class="jf-sub" id="jfDocsTitle"><svg class="i"><use href="#i-clip"/></svg> Your resume &amp; documents</h3>
+        <p class="muted small">Save up to 3 files to attach with one tap. The <svg class="i inline-i"><use href="#i-star"/></svg> default one is attached automatically when you apply by email.</p>
+        <div id="jfDocs"></div>
+      </section>
+      <div class="fl"><label for="jfResume">Scan a resume (PDF) – fills in your skills</label>
         <div class="jf-resume"><input id="jfResume" type="file" accept="application/pdf,.pdf" /><span class="muted small" id="jfResumeName"></span></div></div>
       <div class="fl" id="f-jfKeywords"><label for="jfKeywords">Roles &amp; skills you want <span class="req">*</span></label><textarea id="jfKeywords" class="input" rows="2" placeholder="qa engineer, software tester, selenium, playwright, manual testing"></textarea><div class="field-msg"></div><span class="muted small">Comma separated. A job scores higher when its title has these words.</span></div>
       <div class="grid-2">
@@ -688,7 +711,115 @@
         <button type="submit" class="btn primary sm" id="jfSave"><svg class="i"><use href="#i-check"/></svg> Save</button>
       </div>
     </form>
+
+    <!-- HR contacts -->
+    <div class="jf-pane hidden" id="jfHrPane">
+      <p class="muted small jf-hr-intro">HR addresses the app knows for each company. They fill the <b>To</b> box when you apply by email. Addresses you apply to are saved here automatically.</p>
+      <form class="hr-add" id="hrAddForm" novalidate>
+        <div class="fl" id="f-hrCompany"><label for="hrCompany">Company</label><input id="hrCompany" class="input" maxlength="120" placeholder="Acme Testing Pvt Ltd" autocomplete="organization" /><div class="field-msg"></div></div>
+        <div class="fl" id="f-hrEmail"><label for="hrEmail">HR email</label><input id="hrEmail" class="input" type="email" maxlength="254" placeholder="hr@company.com" autocomplete="off" /><div class="field-msg"></div></div>
+        <button type="submit" class="btn primary sm" id="hrAdd"><svg class="i"><use href="#i-plus"/></svg> Add contact</button>
+      </form>
+      <div class="field-msg" id="hrMsg" role="alert"></div>
+      <div class="input-icon hr-search"><svg class="i"><use href="#i-search"/></svg><input id="hrSearch" placeholder="Search company or email…" maxlength="80" aria-label="Search HR contacts" /></div>
+      <ul class="hr-list" id="hrList"></ul>
+      <div class="hist-foot">
+        <span class="muted small" id="hrInfo"></span>
+        <div class="top-actions pager">
+          <button type="button" class="btn ghost sm" id="hrPrev">« Prev</button>
+          <span class="muted small" id="hrPage">Page 1 of 1</span>
+          <button type="button" class="btn ghost sm" id="hrNext">Next »</button>
+        </div>
+      </div>
+    </div>
   </div>
+</div>
+
+<!-- ============ APPLY BY EMAIL (one job) ============ -->
+<div class="modal hidden" id="applyModal" role="dialog" aria-modal="true" aria-labelledby="apTitle">
+  <form class="modal-card narrow ap-card" id="applyForm" novalidate>
+    <div class="card-head">
+      <h2 id="apTitle"><svg class="i"><use href="#i-send"/></svg> Apply by email</h2>
+      <button type="button" class="icon-btn" data-close aria-label="Close"><svg class="i"><use href="#i-x"/></svg></button>
+    </div>
+    <div class="modal-body">
+      <div class="ap-job" id="apJob"></div>
+      <div class="fl" id="f-apTo">
+        <label for="apTo">To (HR email) <span class="req">*</span></label>
+        <input id="apTo" class="input" type="email" maxlength="254" placeholder="hr@company.com" autocomplete="off" aria-describedby="apToHint" />
+        <div class="field-msg"></div>
+        <div class="ap-hint hidden" id="apToHint"></div>
+        <label class="check-row ap-save hidden" id="apSaveRow"><input type="checkbox" id="apSaveContact" checked /> Save as HR contact for this company</label>
+      </div>
+      <div class="fl" id="f-apSubject"><label for="apSubject">Subject <span class="req">*</span></label><input id="apSubject" class="input" maxlength="255" /><div class="field-msg"></div></div>
+      <div class="fl" id="f-apBody"><label for="apBody">Message <span class="req">*</span></label><textarea id="apBody" class="input" rows="9"></textarea><div class="field-msg"></div><span class="muted small" id="apBodyNote"></span></div>
+      <div class="fl" id="f-apDocs"><span class="fl-label" id="apDocsLbl">Attachments</span><div id="apDocs"></div></div>
+      <div class="fl" id="f-apWhen">
+        <span class="fl-label">When</span>
+        <div class="segmented ap-when">
+          <button type="button" class="seg active" data-when="now" aria-pressed="true"><svg class="i"><use href="#i-zap"/></svg> Send now</button>
+          <button type="button" class="seg" data-when="later" aria-pressed="false"><svg class="i"><use href="#i-calendar"/></svg> Schedule</button>
+        </div>
+        <div class="ap-later hidden"><input type="datetime-local" id="apSendAt" class="input" aria-label="Send at" /></div>
+        <div class="field-msg"></div>
+      </div>
+      <div class="field-msg" id="apMsg" role="alert"></div>
+    </div>
+    <div class="modal-foot">
+      <span class="spacer"></span>
+      <button type="button" class="btn ghost sm" data-close>Cancel</button>
+      <button type="submit" class="btn primary sm" id="apSubmit"><svg class="i"><use href="#i-send"/></svg> Send now</button>
+    </div>
+  </form>
+</div>
+
+<!-- ============ BULK APPLY (selected jobs) ============ -->
+<div class="modal hidden" id="bulkApplyModal" role="dialog" aria-modal="true" aria-labelledby="bkTitle">
+  <form class="modal-card narrow ap-card" id="bulkForm" novalidate>
+    <div class="card-head">
+      <h2 id="bkTitle"><svg class="i"><use href="#i-send"/></svg> <span id="bkTitleText">Apply to selected jobs</span></h2>
+      <button type="button" class="icon-btn" data-close aria-label="Close"><svg class="i"><use href="#i-x"/></svg></button>
+    </div>
+    <div class="modal-body">
+      <div class="ap-plan" id="bkPlan"></div>
+      <div id="bkFields">
+        <div class="fl" id="f-bkSubject"><label for="bkSubject">Subject <span class="req">*</span></label><input id="bkSubject" class="input" maxlength="255" /><div class="field-msg"></div></div>
+        <div class="fl" id="f-bkBody"><label for="bkBody">Message <span class="req">*</span></label><textarea id="bkBody" class="input" rows="9"></textarea><div class="field-msg"></div></div>
+        <div class="ap-ph" id="bkPlaceholders">
+          <span class="muted small">Insert:</span>
+          <button type="button" class="chip-btn" data-ph="{title}">{title}</button>
+          <button type="button" class="chip-btn" data-ph="{company}">{company}</button>
+          <button type="button" class="chip-btn" data-ph="{location}">{location}</button>
+          <button type="button" class="chip-btn" data-ph="{name}">{name}</button>
+          <span class="muted small">– filled in for each job ({name} = your account name)</span>
+        </div>
+        <div class="fl" id="f-bkDocs"><span class="fl-label" id="bkDocsLbl">Attachments</span><div id="bkDocs"></div></div>
+        <div class="grid-2 ap-grid">
+          <div class="fl" id="f-bkWhen">
+            <span class="fl-label">Start</span>
+            <div class="segmented ap-when">
+              <button type="button" class="seg active" data-when="now" aria-pressed="true"><svg class="i"><use href="#i-zap"/></svg> Now</button>
+              <button type="button" class="seg" data-when="later" aria-pressed="false"><svg class="i"><use href="#i-calendar"/></svg> Schedule</button>
+            </div>
+            <div class="ap-later hidden"><input type="datetime-local" id="bkStartAt" class="input" aria-label="First email at" /></div>
+            <div class="field-msg"></div>
+          </div>
+          <div class="fl" id="f-bkGap"><label for="bkGap">Gap between emails (minutes)</label><input id="bkGap" class="input" type="number" min="1" max="60" step="1" value="3" inputmode="numeric" /><div class="field-msg"></div></div>
+        </div>
+      </div>
+      <div id="bkResult" class="hidden">
+        <p id="bkResultText"></p>
+        <ul class="ap-skipped" id="bkSkipped"></ul>
+      </div>
+      <div class="field-msg" id="bkMsg" role="alert"></div>
+    </div>
+    <div class="modal-foot">
+      <span class="spacer"></span>
+      <button type="button" class="btn ghost sm" id="bkCancel" data-close>Cancel</button>
+      <button type="submit" class="btn primary sm" id="bkSubmit"><svg class="i"><use href="#i-send"/></svg> Send applications</button>
+      <button type="button" class="btn primary sm hidden" id="bkDone" data-close>Done</button>
+    </div>
+  </form>
 </div>
 
 <!-- ============ INVITE FRIENDS ============ -->
@@ -747,15 +878,18 @@
 
 <div class="toasts" id="toasts" role="status" aria-live="polite"></div>
 
-<script src="js/config.js?v=2026.12.08-1244"></script>
-<script src="js/ui.js?v=2026.12.08-1244"></script>
-<script src="js/app.js?v=2026.12.08-1244"></script>
-<script src="js/reset.js?v=2026.12.08-1244"></script>
-<script src="js/template.js?v=2026.12.08-1244"></script>
-<script src="js/history.js?v=2026.12.08-1244"></script>
-<script src="js/lists.js?v=2026.12.08-1244"></script>
-<script src="js/account.js?v=2026.12.08-1244"></script>
-<script src="js/jobfinder.js?v=2026.12.08-1244"></script>
-<script src="js/update.js?v=2026.12.08-1244"></script>
+<script src="js/config.js?v=2026.12.08-1307"></script>
+<script src="js/ui.js?v=2026.12.08-1307"></script>
+<script src="js/documents.js?v=2026.12.08-1307"></script>
+<script src="js/app.js?v=2026.12.08-1307"></script>
+<script src="js/reset.js?v=2026.12.08-1307"></script>
+<script src="js/template.js?v=2026.12.08-1307"></script>
+<script src="js/history.js?v=2026.12.08-1307"></script>
+<script src="js/lists.js?v=2026.12.08-1307"></script>
+<script src="js/account.js?v=2026.12.08-1307"></script>
+<script src="js/hrcontacts.js?v=2026.12.08-1307"></script>
+<script src="js/apply.js?v=2026.12.08-1307"></script>
+<script src="js/jobfinder.js?v=2026.12.08-1307"></script>
+<script src="js/update.js?v=2026.12.08-1307"></script>
 </body>
 </html>

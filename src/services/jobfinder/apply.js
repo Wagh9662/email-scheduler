@@ -78,6 +78,7 @@ async function applyBulk(user, input = {}) {
   for (const id of form.ids) {
     const post = postById.get(id);
     if (!post) skipped.push({ id, reason: 'Job not found.' });
+    else if (post.status === 'applied' || post.status === 'replied') skipped.push({ id, reason: 'Already applied – not sent again.' });
     else if (!post.hrEmail) skipped.push({ id, reason: 'No HR email known for this company.' });
     else chosen.push(post);
   }

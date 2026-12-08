@@ -436,6 +436,7 @@
     $('#emailOnly').classList.toggle('hidden', ch !== 'email');
     $('#waOnly').classList.toggle('hidden', ch !== 'whatsapp');
     $('#htmlToggle').classList.toggle('hidden', ch !== 'email');
+    $('#f-documentIds').classList.toggle('hidden', ch !== 'email');
     body.placeholder = ch === 'whatsapp' ? 'Hi, please find my resume attached…' : 'Write your message…';
     setMode(mode);
     updateSummary();
@@ -653,6 +654,12 @@
   });
   dz.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); fileInput.click(); } });
   fileInput.addEventListener('change', () => { addFiles([...fileInput.files]); fileInput.value = ''; });
+  // Saved documents ("Attach my resume"): toggle chips, sent as documentIds (email only).
+  const composeDocs = window.Docs.picker($('#composeDocs'), {
+    labelledBy: 'composeDocsLbl',
+    emptyText: 'No saved resume yet.',
+    onChange: () => { clearError('documentIds'); updateSummary(); scheduleDraftSave(); },
+  });
   ['dragenter', 'dragover'].forEach((ev) => dz.addEventListener(ev, (e) => { e.preventDefault(); dz.classList.add('drag'); }));
   ['dragleave', 'drop'].forEach((ev) => dz.addEventListener(ev, (e) => { e.preventDefault(); dz.classList.remove('drag'); }));
   dz.addEventListener('drop', (e) => addFiles([...e.dataTransfer.files]));
@@ -737,11 +744,14 @@
     }
     const n = chips.to.length;
     if (!n) { el.textContent = ''; return; }
+    const savedDocs = window.Docs.namesOf(composeDocs.get());
+    const attachText = (files.length ? ` · ${files.length} attachment${files.length > 1 ? 's' : ''}` : '') +
+      (savedDocs.length ? ` · ${icon('clip')}<b>${esc(savedDocs.join(', '))}</b>` : '');
     const sep = separate.checked;
     const mins = sep && n > 1 ? Math.max(1, Math.ceil((n * 1.7) / 60)) : 0;
     el.innerHTML = `${icon('info')} ${sep && n > 1
       ? `<b>${n}</b> separate emails will be sent (about ${mins} min)`
-      : `<b>1</b> email to <b>${n}</b> recipient${n > 1 ? 's' : ''}`}${chips.cc.length ? ` · CC ${chips.cc.length}` : ''}${chips.bcc.length ? ` · BCC ${chips.bcc.length}` : ''}${files.length ? ` · ${files.length} attachment${files.length > 1 ? 's' : ''}` : ''}`;
+      : `<b>1</b> email to <b>${n}</b> recipient${n > 1 ? 's' : ''}`}${chips.cc.length ? ` · CC ${chips.cc.length}` : ''}${chips.bcc.length ? ` · BCC ${chips.bcc.length}` : ''}${attachText}`;
     // Quota warning: each To/CC/BCC recipient uses one email from today's limit.
     if (usage && usage.email) {
       const need = n + chips.cc.length + chips.bcc.length;
@@ -828,6 +838,7 @@
       fd.set('separate', separate.checked ? 'true' : 'false');
       fd.set('fromName', $('#fromName').value.trim());
       fd.set('fromEmail', $('#fromEmail').value);
+      if (composeDocs.get().length) fd.set('documentIds', JSON.stringify(composeDocs.get()));
       localStorage.setItem('es_from', JSON.stringify({ name: $('#fromName').value.trim(), email: $('#fromEmail').value }));
     }
     fd.set('sendNow', mode === 'now' ? 'true' : 'false');
@@ -864,7 +875,8 @@
     subject.value = ''; body.value = ''; $('#isHtml').checked = false; separate.checked = false;
     $('#subject-count').textContent = '0/255';
     files = []; renderFiles();
-    ['subject', 'body', 'attachments', 'sendAt'].forEach((f) => { clearError(f); setMsg(f, ''); });
+    composeDocs.set([]);
+    ['subject', 'body', 'attachments', 'documentIds', 'sendAt'].forEach((f) => { clearError(f); setMsg(f, ''); });
     if (!keepMode) setMode('later');
     $('#repeat').value = 'none'; $('#repeatUntil').value = ''; $('#untilWrap').classList.add('hidden');
     defaultTime(); updateWhenPreview(); updateSeparateLock(); updateSummary();
@@ -917,6 +929,7 @@
       subject: subject.value, body: body.value, isHtml: $('#isHtml').checked, separate: separate.checked,
       mode, sendAt: sendAt.value, repeat: $('#repeat').value, repeatUntil: $('#repeatUntil').value,
       fileNames: files.map((f) => f.name), // the files themselves cannot be kept by the browser, only their names
+      documentIds: composeDocs.get(), // saved documents live on the server, so they come back with the draft
       savedAt: Date.now(),
     };
     const empty = !d.to.length && !d.cc.length && !d.bcc.length && !d.phones.length && !d.subject.trim() && !d.body.trim();
@@ -943,6 +956,7 @@
     subject.value = d.subject || ''; subject.dispatchEvent(new Event('input'));
     body.value = d.body || '';
     $('#isHtml').checked = !!d.isHtml;
+    composeDocs.set(d.documentIds || []);
     if (d.mode === 'now') setMode('now');
     if (d.sendAt && new Date(d.sendAt) > new Date()) sendAt.value = d.sendAt;
     if (d.repeat && d.repeat !== 'none') {
@@ -1142,7 +1156,10 @@
   // ================= Bridge for saved templates (lists.js) =================
   window.ES = {
     api, toast, esc, icon, isValidEmail, setToken, logout, refreshMe,
+    loadJobs: () => loadJobs(),
     getMe: () => me,
+    // The sender chosen in the compose form (Job finder applications use the same one).
+    sender: () => ({ fromEmail: $('#fromEmail').value, fromName: $('#fromName').value.trim() }),
     getConfig: () => cfg,
     current: () => ({
       to: chips.to.filter((c) => c.status === 'ok').map((c) => c.email),
@@ -1150,6 +1167,7 @@
       bcc: chips.bcc.filter((c) => c.status === 'ok').map((c) => c.email),
       subject: subject.value.trim(),
       body: body.value,
+      documentIds: composeDocs.get(),
     }),
     hasContent: () => chips.to.length + chips.cc.length + chips.bcc.length > 0 || !!subject.value.trim() || !!body.value.trim(),
     // how: 'replace' clears recipients first; 'add' merges (duplicates are skipped as usual)
@@ -1164,6 +1182,10 @@
       addEmails('bcc', t.bcc || [], { announce: false });
       if (t.subject && (how === 'replace' || !subject.value.trim())) { subject.value = t.subject; subject.dispatchEvent(new Event('input', { bubbles: true })); }
       if (t.body && (how === 'replace' || !body.value.trim())) { body.value = t.body; body.dispatchEvent(new Event('input', { bubbles: true })); }
+      // Saved documents of the template: replace the selection, or add to it (max 3 are kept).
+      const docIds = Array.isArray(t.documentIds) ? t.documentIds : [];
+      if (how === 'replace') composeDocs.set(docIds);
+      else if (docIds.length) composeDocs.set([...new Set([...composeDocs.get(), ...docIds])]);
       // Many recipients from a list: send one-by-one so nobody sees the others' addresses.
       if (chips.to.length > 5) separate.checked = true;
       updateSeparateLock(); updateSummary(); scheduleDraftSave();

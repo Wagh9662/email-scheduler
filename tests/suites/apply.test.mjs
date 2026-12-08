@@ -169,6 +169,8 @@ ok('bulk: one stored copy of the attachment shared by the jobs', jobDocs.length 
 const afterBulk = new Map((await call('/api/jobfinder/posts?status=any&pageSize=50', { token: A })).data.items.map((p) => [p.id, p]));
 ok('bulk: created posts marked applied, skipped one untouched', afterBulk.get(p1.id).status === 'applied' && afterBulk.get(p2.id).status === 'applied' && afterBulk.get(p3.id).status === 'new');
 ok("bulk: Bob's post untouched", (await store.collection('job_posts').findOne({ id: b1.id })).status === 'new');
+const repeatBulk = await call('/api/jobfinder/apply-bulk', { method: 'POST', token: A, body: { ...bulkBody, postIds: [p1.id] } });
+ok('bulk: a job already applied to is never emailed twice', repeatBulk.data.created === 0 && /Already applied/.test((repeatBulk.data.skipped[0] || {}).reason || ''), JSON.stringify(repeatBulk.data));
 
 // Cancelling one shared job must not delete the file the other still needs.
 await call('/api/emails/' + j1.id, { method: 'DELETE', token: A });
