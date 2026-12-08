@@ -6,6 +6,7 @@ const security = require('./middleware/security');
 const authRoutes = require('./routes/auth.routes');
 const accountRoutes = require('./routes/account.routes');
 const emailsRoutes = require('./routes/emails.routes');
+const jobfinderRoutes = require('./routes/jobfinder.routes');
 const templatesRoutes = require('./routes/templates.routes');
 const whatsappRoutes = require('./routes/whatsapp.routes');
 const adminRoutes = require('./routes/admin.routes');
@@ -39,6 +40,7 @@ function createApp() {
   app.use('/api/emails', emailsRoutes);
   app.use('/api/templates', templatesRoutes);
   app.use('/api/wa', whatsappRoutes);
+  app.use('/api/jobfinder', jobfinderRoutes);
   app.use('/api/admin', security.requireAdmin, adminRoutes);
   app.use('/api', accountRoutes); // /settings, /account/password, /usage, /status
 

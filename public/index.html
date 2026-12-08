@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
-<meta name="app-version" content="2026.12.08-1119" />
+<meta name="app-version" content="2026.12.08-1144" />
 <title>Email Scheduler</title>
 <link rel="icon" type="image/svg+xml" href="favicon.svg" />
 <link rel="manifest" href="manifest.webmanifest" />
@@ -12,7 +12,7 @@
 <meta name="mobile-web-app-capable" content="yes" />
 <meta name="apple-mobile-web-app-capable" content="yes" />
 <meta name="apple-mobile-web-app-title" content="Scheduler" />
-<link rel="stylesheet" href="css/styles.css?v=2026.12.08-1119" />
+<link rel="stylesheet" href="css/styles.css?v=2026.12.08-1144" />
 </head>
 <body>
 
@@ -41,6 +41,8 @@
     <symbol id="i-logout" viewBox="0 0 24 24"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4M16 17l5-5-5-5M21 12H9"/></symbol>
     <symbol id="i-lock" viewBox="0 0 24 24"><rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></symbol>
     <symbol id="i-refresh" viewBox="0 0 24 24"><path d="M21 12a9 9 0 1 1-2.6-6.4L21 8"/><path d="M21 3v5h-5"/></symbol>
+    <symbol id="i-briefcase" viewBox="0 0 24 24"><rect x="2" y="7" width="20" height="14" rx="2"/><path d="M16 7V5a2 2 0 0 0-2-2h-4a2 2 0 0 0-2 2v2M2 13h20"/></symbol>
+    <symbol id="i-external" viewBox="0 0 24 24"><path d="M15 3h6v6M10 14 21 3M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/></symbol>
     <symbol id="i-zap" viewBox="0 0 24 24"><path d="M13 2 3 14h9l-1 8 10-12h-9z"/></symbol>
     <symbol id="i-inbox" viewBox="0 0 24 24"><path d="M22 12h-6l-2 3h-4l-2-3H2"/><path d="M5.5 5h13L22 12v6a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2v-6z"/></symbol>
     <symbol id="i-wa" viewBox="0 0 24 24"><path d="M3 21l1.6-4.7A8.5 8.5 0 1 1 7.9 19.6z"/><path d="M9 8.5c0 3.5 3 6.5 6.5 6.5l1-1.5-2-1-1 1c-1.3-.5-2.5-1.7-3-3l1-1-1-2z"/></symbol>
@@ -115,6 +117,7 @@
       </div>
     </div>
     <div class="top-actions">
+      <button type="button" class="btn ghost sm jf-open" id="jobFinderBtn" data-tip="Jobs from your portal alerts, matched to your profile" data-tip-pos="bottom"><svg class="i"><use href="#i-briefcase"/></svg><span class="hide-sm"> Job finder</span><span class="jf-dot hidden" id="jobFinderDot"></span></button>
       <span id="quotaPill" class="pill quota" data-tip="Emails left today">
         <svg class="i"><use href="#i-mail"/></svg><span id="quotaText">– left today</span>
       </span>
@@ -577,6 +580,77 @@
   </form>
 </div>
 
+<!-- ============ JOB FINDER ============ -->
+<div class="modal hidden" id="jobFinderModal" role="dialog" aria-modal="true" aria-labelledby="jfTitle">
+  <div class="modal-card jf-card">
+    <div class="card-head">
+      <h2 id="jfTitle"><svg class="i"><use href="#i-briefcase"/></svg> Job finder</h2>
+      <div class="jf-tabs" role="tablist">
+        <button type="button" role="tab" class="jf-tab active" data-jf-tab="jobs">Jobs</button>
+        <button type="button" role="tab" class="jf-tab" data-jf-tab="setup">Setup</button>
+      </div>
+      <button type="button" class="icon-btn" data-close aria-label="Close"><svg class="i"><use href="#i-x"/></svg></button>
+    </div>
+
+    <!-- Jobs list -->
+    <div class="jf-pane" id="jfJobsPane">
+      <div class="jf-status" id="jfStatus"></div>
+      <div class="jf-tools">
+        <div class="input-icon"><svg class="i"><use href="#i-search"/></svg><input id="jfSearch" placeholder="Search title, company or city…" maxlength="80" /></div>
+        <select id="jfFilter" class="input">
+          <option value="all">New &amp; applied</option><option value="new">New</option><option value="applied">Applied</option>
+          <option value="replied">Replied</option><option value="ignored">Ignored</option>
+        </select>
+        <select id="jfPortal" class="input"><option value="">All portals</option><option value="naukri">Naukri</option><option value="linkedin">LinkedIn</option><option value="indeed">Indeed</option><option value="foundit">Foundit</option></select>
+        <label class="jf-strong"><input type="checkbox" id="jfStrong" /> Strong matches only</label>
+        <button type="button" class="btn primary sm" id="jfCheckNow"><svg class="i"><use href="#i-refresh"/></svg> Check now</button>
+      </div>
+      <div class="jf-list" id="jfList"></div>
+      <div class="hist-foot">
+        <span class="muted small" id="jfInfo"></span>
+        <div class="top-actions pager">
+          <button type="button" class="btn ghost sm" id="jfPrev">« Prev</button>
+          <span class="muted small" id="jfPage">Page 1 of 1</span>
+          <button type="button" class="btn ghost sm" id="jfNext">Next »</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Setup -->
+    <form class="jf-pane hidden" id="jfSetupPane" novalidate>
+      <ol class="jf-steps">
+        <li>Turn on <b>job alerts</b> on Naukri, LinkedIn, Indeed, Foundit (or any portal) for the roles you want.</li>
+        <li>Create a <b>Gmail App Password</b>: Google Account → Security → 2-Step Verification → <a href="https://myaccount.google.com/apppasswords" target="_blank" rel="noopener">App passwords</a>.</li>
+        <li>Fill in the form below. The app reads <b>only job alerts and replies</b>, never changes your mail, and checks every hour.</li>
+      </ol>
+      <label class="switch-row jf-enable"><input type="checkbox" id="jfEnabled" /><span class="switch"></span><span><b>Find jobs automatically</b><br /><span class="muted small">Reads your Gmail job alerts every hour</span></span></label>
+      <div class="grid-2">
+        <div class="fl" id="f-jfGmail"><label for="jfGmail">Gmail address <span class="req">*</span></label><input id="jfGmail" class="input" type="email" placeholder="you@gmail.com" autocomplete="email" maxlength="120" /><div class="field-msg"></div></div>
+        <div class="fl" id="f-jfPassword"><label for="jfPassword">Gmail App Password <span class="req">*</span></label><div class="pw-wrap"><input id="jfPassword" class="input" type="password" placeholder="16 letters" autocomplete="off" maxlength="40" /><button type="button" class="eye-btn" data-eye="jfPassword" aria-label="Show password"><svg class="i"><use href="#i-eye"/></svg></button></div><div class="field-msg"></div></div>
+      </div>
+      <div class="jf-row-actions"><button type="button" class="btn ghost sm" id="jfTest"><svg class="i"><use href="#i-server"/></svg> Test Gmail connection</button></div>
+      <div class="fl"><label for="jfResume">Resume (PDF) – fills in your skills</label>
+        <div class="jf-resume"><input id="jfResume" type="file" accept="application/pdf,.pdf" /><span class="muted small" id="jfResumeName"></span></div></div>
+      <div class="fl" id="f-jfKeywords"><label for="jfKeywords">Roles &amp; skills you want <span class="req">*</span></label><textarea id="jfKeywords" class="input" rows="2" placeholder="qa engineer, software tester, selenium, playwright, manual testing"></textarea><div class="field-msg"></div><span class="muted small">Comma separated. A job scores higher when its title has these words.</span></div>
+      <div class="grid-2">
+        <div class="fl"><label for="jfCities">Preferred cities</label><input id="jfCities" class="input" placeholder="mumbai, pune, ahmedabad" maxlength="300" /></div>
+        <div class="fl"><label for="jfExclude">Hide jobs with these words</label><input id="jfExclude" class="input" placeholder="voice process, sales, night shift" maxlength="400" /></div>
+      </div>
+      <div class="grid-3">
+        <div class="fl" id="f-jfYears"><label for="jfYears">Your experience (years)</label><input id="jfYears" class="input" type="number" min="0" max="50" step="1" placeholder="e.g. 3" /><div class="field-msg"></div></div>
+        <div class="fl"><label for="jfReportTime">Daily summary at</label><input id="jfReportTime" class="input" type="time" value="09:00" /></div>
+        <div class="fl"><label for="jfReportVia">Send summary by</label><select id="jfReportVia" class="input"><option value="whatsapp">WhatsApp (to yourself)</option><option value="email">Email (to yourself)</option><option value="off">Don't send</option></select></div>
+      </div>
+      <label class="check-row"><input type="checkbox" id="jfRemote" checked /> Remote jobs are fine</label>
+      <div class="field-msg" id="jfSetupMsg"></div>
+      <div class="modal-foot">
+        <span class="spacer"></span>
+        <button type="submit" class="btn primary sm" id="jfSave"><svg class="i"><use href="#i-check"/></svg> Save</button>
+      </div>
+    </form>
+  </div>
+</div>
+
 <!-- ============ INVITE FRIENDS ============ -->
 <div class="modal hidden" id="inviteModal" role="dialog" aria-modal="true" aria-labelledby="inviteTitle">
   <div class="modal-card narrow">
@@ -633,13 +707,14 @@
 
 <div class="toasts" id="toasts"></div>
 
-<script src="js/config.js?v=2026.12.08-1119"></script>
-<script src="js/ui.js?v=2026.12.08-1119"></script>
-<script src="js/app.js?v=2026.12.08-1119"></script>
-<script src="js/template.js?v=2026.12.08-1119"></script>
-<script src="js/history.js?v=2026.12.08-1119"></script>
-<script src="js/lists.js?v=2026.12.08-1119"></script>
-<script src="js/account.js?v=2026.12.08-1119"></script>
-<script src="js/update.js?v=2026.12.08-1119"></script>
+<script src="js/config.js?v=2026.12.08-1144"></script>
+<script src="js/ui.js?v=2026.12.08-1144"></script>
+<script src="js/app.js?v=2026.12.08-1144"></script>
+<script src="js/template.js?v=2026.12.08-1144"></script>
+<script src="js/history.js?v=2026.12.08-1144"></script>
+<script src="js/lists.js?v=2026.12.08-1144"></script>
+<script src="js/account.js?v=2026.12.08-1144"></script>
+<script src="js/jobfinder.js?v=2026.12.08-1144"></script>
+<script src="js/update.js?v=2026.12.08-1144"></script>
 </body>
 </html>

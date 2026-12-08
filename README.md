@@ -20,6 +20,7 @@ src/
   middleware/          HTTPS, security headers, CORS, rate limits, upload limits, auth
   routes/              auth, emails, templates, account (settings/password/usage), whatsapp, admin
   services/            mailer, jobs, scheduler, whatsapp (+ waAuthState: WhatsApp logins kept in MongoDB), watchdog
+  services/jobfinder/  Gmail job-alert reader: parsers, matcher, mailbox (IMAP, read-only), hourly loop
   lib/                 input validation, SMTP host safety check
 scripts/release.js     stamps a new version before a deploy
 public/                the web app (also served by Vercel)
@@ -47,6 +48,20 @@ Open http://localhost:3000. Log in as the admin (`APP_USER` / `APP_PASSWORD`), o
 5. The free plan sleeps when idle. Create a job on cron-job.org that opens `https://<your-app>.onrender.com/health` every 5 minutes, so scheduled messages go out on time.
 
 **Frontend on Vercel:** run `npm run release` first (it stamps a new version so open apps show *New version available*), then deploy the `public/` folder. `public/js/config.js` points the page at the Render URL. Put the Vercel URL in `ALLOWED_ORIGINS`.
+
+## Job finder
+
+Each user can connect their Gmail (with a **Gmail App Password**, read-only over IMAP). Every hour the app:
+
+1. reads new **job-alert emails** from Naukri, LinkedIn, Indeed, Foundit and other portals. Unknown portals use a generic reader;
+2. turns them into one list, removes duplicates, and gives each job a **match score** from the user's roles/skills (which can be filled from a resume PDF), cities, experience and "hide" words, with the reason shown;
+3. flags likely **fake jobs** (registration fees, "earn daily", etc.);
+4. spots **replies** to applications sent from this app. Every email gets a traceable `Message-ID`;
+5. sends a **daily summary** to the user's own WhatsApp or email.
+
+Applying stays one tap: **Open & apply** opens the job on the portal, and **Email HR** prefills the compose form.
+
+Nothing in the mailbox is changed (it is opened read-only), and the App Password is stored encrypted.
 
 ## Admin login
 

@@ -4,6 +4,7 @@ const db = require('./src/db');
 const scheduler = require('./src/services/scheduler');
 const wa = require('./src/services/whatsapp');
 const watchdog = require('./src/services/watchdog');
+const jobfinder = require('./src/services/jobfinder');
 const { createApp } = require('./src/app');
 
 // One bad request or a network hiccup must never take the whole server down.
@@ -20,6 +21,7 @@ async function main() {
   server.headersTimeout = 65000;
   await scheduler.start();
   watchdog.start(scheduler.isRunning);
+  jobfinder.start();
   wa.autoStart().catch((error) => console.error('[whatsapp] auto start failed:', error.message));
 }
 

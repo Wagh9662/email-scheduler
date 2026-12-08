@@ -12,11 +12,15 @@
   },
   "dependencies": {
     "@whiskeysockets/baileys": "^6.7.24",
+    "cheerio": "^1.2.0",
     "dotenv": "^16.4.5",
     "express": "^4.21.2",
+    "imapflow": "^2.12.2",
+    "mailparser": "^3.15.2",
     "mongodb": "^6.22.0",
     "multer": "^2.0.0",
-    "nodemailer": "^6.9.16",
+    "nodemailer": "^10.6.4",
+    "pdf-parse": "^1.1.4",
     "pino": "^10.4.0",
     "qrcode": "^1.5.4"
   }

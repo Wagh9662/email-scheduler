@@ -9,9 +9,11 @@ const C = Object.freeze({
   TEMPLATES: 'templates',
   USER_SETTINGS: 'user_settings',
   DAILY_USAGE: 'daily_usage',
+  JOB_FINDER: 'job_finder', // per-user Job finder settings (small)
 });
 const ATTACHMENTS = 'attachments';
 const WA_AUTH = 'wa_auth'; // WhatsApp login keys per user (survive restarts; not kept in memory)
+const JOB_POSTS = 'job_posts'; // jobs found in portal alert emails (can grow, so not kept in memory)
 const CACHED = Object.values(C);
 
 let mongoDb = null;
@@ -61,12 +63,14 @@ async function init() {
   const client = new MongoClient(process.env.MONGODB_URI, { serverSelectionTimeoutMS: 20000, maxPoolSize: 50 });
   await client.connect();
   mongoDb = client.db(process.env.MONGODB_DB || 'email_scheduler');
-  await Promise.all([...CACHED, ATTACHMENTS, WA_AUTH].map((name) => collection(name).createIndex({ id: 1 }, { unique: true })));
+  await Promise.all([...CACHED, ATTACHMENTS, WA_AUTH, JOB_POSTS].map((name) => collection(name).createIndex({ id: 1 }, { unique: true })));
   await Promise.all([
     collection(C.JOBS).createIndex({ userId: 1, status: 1 }),
     collection(C.USERS).createIndex({ email: 1 }),
     collection(C.DAILY_USAGE).createIndex({ date: 1 }),
     collection(WA_AUTH).createIndex({ uid: 1, key: 1 }),
+    collection(JOB_POSTS).createIndex({ userId: 1, receivedAt: -1 }),
+    collection(JOB_POSTS).createIndex({ userId: 1, status: 1, score: -1 }),
   ]);
   const loaded = await Promise.all(CACHED.map((name) => collection(name).find({}, { projection: { _id: 0 } }).toArray()));
   const toUpgrade = await Promise.all(CACHED.map(async (name, index) => {
@@ -152,6 +156,87 @@ async function setWaAuth(uid, entries) {
 const clearWaAuth = (uid) => collection(WA_AUTH).deleteMany({ uid });
 const linkedWaUsers = () => collection(WA_AUTH).distinct('uid', { key: 'creds' });
 
+// ---------- Job finder posts ----------
+const POST_STATUSES = ['new', 'applied', 'ignored', 'replied'];
+// Saves found jobs with ONE call. A job seen before keeps its status; its details and score are refreshed.
+async function upsertJobPosts(posts) {
+  if (!posts.length) return 0;
+  const now = new Date();
+  const result = await collection(JOB_POSTS).bulkWrite(posts.map((post) => {
+    const { status, createdAt, ...fields } = post;
+    return {
+      updateOne: {
+        filter: { id: post.id },
+        update: { $set: toStored({ ...fields, updatedAt: now.toISOString() }), $setOnInsert: { status: status || 'new', createdAt: now } },
+        upsert: true,
+      },
+    };
+  }), { ordered: false });
+  return result.upsertedCount;
+}
+// One page of a user's posts plus counts per status, with two queries in parallel.
+async function findJobPosts(userId, { status = 'all', minScore = 0, search = '', portal = '', page = 1, pageSize = 30 } = {}) {
+  const filter = { userId };
+  if (POST_STATUSES.includes(status)) filter.status = status;
+  else if (status !== 'any') filter.status = { $ne: 'ignored' }; // 'all' = everything except ignored
+  if (minScore > 0) filter.score = { $gte: minScore };
+  if (portal) filter.portal = portal;
+  if (search) {
+    const safe = new RegExp(String(search).slice(0, 80).replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'i'); // plain text search, never a pattern
+    filter.$or = [{ title: safe }, { company: safe }, { location: safe }];
+  }
+  const size = Math.min(Math.max(parseInt(pageSize, 10) || 30, 5), 100);
+  const current = Math.max(parseInt(page, 10) || 1, 1);
+  const [items, total, counts] = await Promise.all([
+    collection(JOB_POSTS).find(filter, { projection: { _id: 0 } }).sort({ score: -1, receivedAt: -1 }).skip((current - 1) * size).limit(size).toArray(),
+    collection(JOB_POSTS).countDocuments(filter),
+    collection(JOB_POSTS).aggregate([{ $match: { userId } }, { $group: { _id: '$status', n: { $sum: 1 } } }]).toArray(),
+  ]);
+  return {
+    items: items.map((item) => fromStored(item).value), total, page: current, pages: Math.max(1, Math.ceil(total / size)),
+    counts: Object.fromEntries(counts.map((c) => [c._id, c.n])),
+  };
+}
+async function setJobPostStatus(userId, id, status) {
+  if (!POST_STATUSES.includes(status)) throw new Error('Unknown status.');
+  const result = await collection(JOB_POSTS).findOneAndUpdate({ id, userId }, { $set: { status, statusAt: new Date() } }, { returnDocument: 'after', projection: { _id: 0 } });
+  return result ? fromStored(result).value : null;
+}
+// Every post of a user with only the fields scoring needs (used when the user changes keywords).
+async function jobPostsForScoring(userId) {
+  const docs = await collection(JOB_POSTS).find({ userId }, { projection: { _id: 0, id: 1, title: 1, company: 1, location: 1, experience: 1, tags: 1 } }).toArray();
+  return docs.map((doc) => fromStored(doc).value);
+}
+// Writes new scores for many posts with ONE call.
+async function updateJobPostScores(updates) {
+  if (!updates.length) return;
+  await collection(JOB_POSTS).bulkWrite(updates.map(({ id, ...fields }) => ({ updateOne: { filter: { id }, update: { $set: fields } } })), { ordered: false });
+}
+// Posts found since a time, for the daily summary: one aggregate call.
+async function jobPostStats(userId, since) {
+  const [row] = await collection(JOB_POSTS).aggregate([
+    { $match: { userId, createdAt: { $gte: since } } },
+    { $group: { _id: null, found: { $sum: 1 }, strong: { $sum: { $cond: [{ $gte: ['$score', 70] }, 1, 0] } } } },
+  ]).toArray();
+  return { found: row ? row.found : 0, strong: row ? row.strong : 0 };
+}
+// The same for several users at once (daily summaries): counts plus the 3 best new jobs, ONE query.
+async function jobPostStatsFor(userIds, since) {
+  if (!userIds.length) return new Map();
+  const rows = await collection(JOB_POSTS).aggregate([
+    { $match: { userId: { $in: userIds }, createdAt: { $gte: since }, excluded: { $ne: true } } },
+    { $sort: { score: -1 } },
+    { $group: {
+      _id: '$userId', found: { $sum: 1 }, strong: { $sum: { $cond: [{ $gte: ['$score', 70] }, 1, 0] } },
+      top: { $push: { title: '$title', company: '$company', score: '$score', url: '$url' } },
+    } },
+    { $project: { found: 1, strong: 1, top: { $slice: ['$top', 3] } } },
+  ]).toArray();
+  return new Map(rows.map((row) => [row._id, { found: row.found, strong: row.strong, top: row.top }]));
+}
+const deleteJobPostsOf = (userId) => collection(JOB_POSTS).deleteMany({ userId });
+const deleteOldJobPosts = (before) => collection(JOB_POSTS).deleteMany({ receivedAt: { $lt: before }, status: { $in: ['new', 'ignored'] } });
+
 // Removes everything in the connected database (used only by the automated tests on the test database).
 async function dropDatabaseForTests() {
   if (!/_test$/.test(mongoDb.databaseName)) throw new Error('Refusing to drop a non-test database.');
@@ -160,5 +245,7 @@ async function dropDatabaseForTests() {
 
 module.exports = {
   C, init, all, get, find, put, putMany, del, delMany, putFile, getFiles, delFiles,
-  getWaAuth, setWaAuth, clearWaAuth, linkedWaUsers, dropDatabaseForTests,
+  getWaAuth, setWaAuth, clearWaAuth, linkedWaUsers,
+  upsertJobPosts, findJobPosts, setJobPostStatus, jobPostStats, jobPostStatsFor, jobPostsForScoring, updateJobPostScores, deleteJobPostsOf, deleteOldJobPosts, POST_STATUSES,
+  dropDatabaseForTests,
 };

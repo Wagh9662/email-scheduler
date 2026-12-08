@@ -7,6 +7,7 @@ const mailer = require('../services/mailer');
 const wa = require('../services/whatsapp');
 const jobsSvc = require('../services/jobs');
 const watchdog = require('../services/watchdog');
+const jobfinder = require('../services/jobfinder');
 const { safeId, str } = require('../lib/validate');
 
 const router = express.Router();
@@ -67,6 +68,7 @@ router.delete('/users/:id', async (req, res, next) => {
     await jobsSvc.deleteJobs(userJobs.filter((job) => job.status !== 'sending'));
     await db.delMany(db.C.TEMPLATES, db.find(db.C.TEMPLATES, (template) => template.userId === user.id).map((template) => template.id));
     await db.del(db.C.USER_SETTINGS, user.id);
+    await jobfinder.forgetUser(user.id);
     await db.del(db.C.USERS, user.id);
     mailer.forgetTransport(user.id);
     await wa.logout(user.id);

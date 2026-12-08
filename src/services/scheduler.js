@@ -15,6 +15,13 @@ const runningJobs = new Set();
 let runningCount = 0;
 
 const persist = (job) => db.put(db.C.JOBS, job);
+// Our own Message-ID: <es.JOBID.INDEX.RANDOM@sender-domain>. A reply carries it in In-Reply-To,
+// which lets the Job finder tell which application got an answer.
+function messageIdFor(job, index, from) {
+  const address = from && typeof from === 'object' ? from.address : String(from || '');
+  const domain = (address.match(/@([\w.-]+)>?\s*$/) || [])[1] || 'email-scheduler.local';
+  return `<es.${job.id}.${index}.${crypto.randomBytes(4).toString('hex')}@${domain}>`;
+}
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 async function waitOrStop(job, ms) {
   const end = Date.now() + ms;
@@ -60,8 +67,9 @@ async function sendTogether(job, ctx) {
     return retryLater(job, QUOTA_WAIT_MS, `Daily email limit reached (${ctx.limit}/day, needs ${needed}). It continues automatically when the limit resets.`);
   }
   try {
+    const from = ctx.from(job);
     const info = await ctx.transport.sendMail({
-      from: ctx.from(job), to: job.to,
+      from, to: job.to, messageId: messageIdFor(job, 0, from),
       cc: job.cc.length ? job.cc : undefined, bcc: job.bcc.length ? job.bcc : undefined,
       subject: job.subject, [job.isHtml ? 'html' : 'text']: job.body,
       attachments: await jobsSvc.loadAttachments(job),
@@ -106,8 +114,9 @@ async function sendOneByOne(job, ctx) {
         const r = await wa.sendTo(job.userId, recipient, job.body, attachments);
         if (!r.ok) job.failedList.push({ email: '+' + recipient, error: r.error });
       } else {
+        const from = ctx.from(job);
         await ctx.transport.sendMail({
-          from: ctx.from(job), to: recipient,
+          from, to: recipient, messageId: messageIdFor(job, i, from),
           cc: i === 0 && job.cc.length ? job.cc : undefined, // CC / BCC get one copy only
           bcc: i === 0 && job.bcc.length ? job.bcc : undefined,
           subject: job.subject, [job.isHtml ? 'html' : 'text']: job.body, attachments,
