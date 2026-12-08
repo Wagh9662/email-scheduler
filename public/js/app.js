@@ -588,6 +588,7 @@
     $('#fileList').innerHTML = files.map((f, i) => `
       <li>${icon('file')}<span class="name" data-tip="${esc(f.name)}">${esc(f.name)}</span><span class="size">${fmtSize(f.size)}</span>
       <button type="button" class="icon-btn" style="width:28px;height:28px" data-file="${i}" data-tip="Remove file" data-tip-pos="left">${icon('x')}</button></li>`).join('');
+    scheduleDraftSave();
     $('#files-count').textContent = files.length ? `${files.length} file${files.length > 1 ? 's' : ''} · ${fmtSize(totalSize())} / ${cfg.maxTotalMB} MB` : '';
     updateSummary();
   }
@@ -871,6 +872,7 @@
       phones: chips.phones.map((c) => c.label || c.email),
       subject: subject.value, body: body.value, isHtml: $('#isHtml').checked, separate: separate.checked,
       mode, sendAt: sendAt.value, repeat: $('#repeat').value, repeatUntil: $('#repeatUntil').value,
+      fileNames: files.map((f) => f.name), // the files themselves cannot be kept by the browser, only their names
       savedAt: Date.now(),
     };
     const empty = !d.to.length && !d.cc.length && !d.bcc.length && !d.phones.length && !d.subject.trim() && !d.body.trim();
@@ -908,7 +910,9 @@
     updateSeparateLock(); updateWhenPreview(); updateSummary();
     draftPaused = false;
     saveDraft();
-    toast('Your unsent draft was restored. Add attachments again if you had any.', 'warn', 6000);
+    // Only warn when the draft really had attachments, and say which ones.
+    const missing = (d.fileNames || []).filter(Boolean);
+    if (missing.length) toast(`Your unsent draft was restored. Attach again: ${missing.slice(0, 3).join(', ')}${missing.length > 3 ? ` +${missing.length - 3} more` : ''}`, 'warn', 8000);
   }
 
   // ================= Jobs list =================
