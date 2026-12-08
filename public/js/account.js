@@ -288,17 +288,25 @@
   async function loadUsers() {
     const requestId = ++adminRequest; // ignore answers to older searches
     const query = new URLSearchParams({ search: adminState.search, status: adminState.status, page: String(adminState.page), pageSize: String(adminState.pageSize) });
-    $('#adminBody').innerHTML = `<tr><td colspan="11" class="empty">Loading…</td></tr>`;
+    $('#adminBody').innerHTML = `<tr><td colspan="10" class="empty">Loading…</td></tr>`;
     try {
       const data = await ES().api(`/api/admin/users?${query}`);
       if (requestId !== adminRequest) return;
       Object.assign(adminState, { page: data.page, pages: data.pages });
       renderUsers(data);
     } catch (err) {
-      if (requestId === adminRequest) $('#adminBody').innerHTML = `<tr><td colspan="11" class="empty">${esc(err.message)}</td></tr>`;
+      if (requestId === adminRequest) $('#adminBody').innerHTML = `<tr><td colspan="10" class="empty">${esc(err.message)}</td></tr>`;
     }
   }
 
+  // Date on one line, time below it.
+  const dateCell = (iso) => {
+    if (!iso) return '<span class="muted">–</span>';
+    const d = new Date(iso);
+    const day = d.toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' });
+    const time = d.toLocaleTimeString('en-IN', { hour: 'numeric', minute: '2-digit', hour12: true });
+    return `<div class="dt"><span>${esc(day)}</span><span class="muted small">${esc(time)}</span></div>`;
+  };
   const toggleCell = (user, field, label) =>
     `<label class="switch-row mini" data-tip="${esc(label)}"><input type="checkbox" data-toggle="${field}" data-id="${esc(user.id)}" ${user[field] ? 'checked' : ''} /><span class="switch"></span></label>`;
 
@@ -309,22 +317,26 @@
     $('#adminPrev').disabled = data.page <= 1;
     $('#adminNext').disabled = data.page >= data.pages;
     if (!data.items.length) {
-      $('#adminBody').innerHTML = `<tr><td colspan="11" class="empty">${adminState.search || adminState.status !== 'all' ? 'No users match.' : 'No users have registered yet.'}</td></tr>`;
+      $('#adminBody').innerHTML = `<tr><td colspan="10" class="empty">${adminState.search || adminState.status !== 'all' ? 'No users match.' : 'No users have registered yet.'}</td></tr>`;
       return;
     }
     $('#adminBody').innerHTML = data.items.map((user) => `
       <tr class="${user.active ? '' : 'inactive'}">
-        <td data-label="Name"><b>${esc(user.name)}</b></td>
-        <td data-label="Email" class="break">${esc(user.email)}</td>
+        <td data-label="User">
+          <div class="u-cell"><span class="avatar sm">${esc((user.name || '?').trim().charAt(0).toUpperCase())}</span>
+            <div class="u-text"><b>${esc(user.name)}</b><span class="u-mail" data-tip="${esc(user.email)}">${esc(user.email)}</span></div></div>
+        </td>
         <td data-label="Invited by">${user.invitedByName ? esc(user.invitedByName) : '<span class="muted">–</span>'}</td>
-        <td data-label="Created" class="nowrap">${esc(formatDate(user.createdAt))}</td>
-        <td data-label="Last login" class="nowrap">${esc(formatDate(user.lastLoginAt))}</td>
-        <td data-label="Email set up">${user.emailConfigured ? `<span class="ok-mark">${icon('check')}</span>` : `<span class="no-mark">${icon('x')}</span>`}</td>
-        <td data-label="Active jobs">${Number(user.activeJobs) || 0}</td>
-        <td data-label="Sent today">${Number(user.sentToday) || 0}</td>
-        <td data-label="Active">${toggleCell(user, 'active', 'Inactive users cannot sign in and their messages wait')}</td>
+        <td data-label="Joined">${dateCell(user.createdAt)}</td>
+        <td data-label="Last login">${dateCell(user.lastLoginAt)}</td>
+        <td data-label="Email">${user.emailConfigured ? '<span class="tag ok">Set up</span>' : '<span class="tag no">Not set up</span>'}</td>
+        <td data-label="Active jobs" class="num">${Number(user.activeJobs) || 0}</td>
+        <td data-label="Sent today" class="num">${Number(user.sentToday) || 0}</td>
+        <td data-label="Status"><div class="status-cell">${toggleCell(user, 'active', 'Inactive users cannot sign in and their messages wait')}<span class="tag ${user.active ? 'ok' : 'off'}">${user.active ? 'Active' : 'Inactive'}</span></div></td>
         <td data-label="Shared email">${toggleCell(user, 'allowDefault', 'Allow this user to send through the shared default email account')}</td>
-        <td><button type="button" class="act danger" data-delete="${esc(user.id)}" data-name="${esc(user.name)}">${icon('trash')}Delete</button></td>
+        <td data-label="Action" class="right">${user.active
+    ? '<span class="muted small" data-tip="Deactivate the user first to delete">–</span>'
+    : `<button type="button" class="act danger" data-delete="${esc(user.id)}" data-name="${esc(user.name)}">${icon('trash')}Delete</button>`}</td>
       </tr>`).join('');
   }
 
@@ -336,7 +348,7 @@
     try {
       await ES().api(`/api/admin/users/${encodeURIComponent(box.dataset.id)}`, jsonRequest('PATCH', { [field]: box.checked }));
       ES().toast(field === 'active' ? (box.checked ? 'User activated.' : 'User deactivated.') : (box.checked ? 'Shared email allowed.' : 'Shared email turned off.'));
-      if (field === 'active') box.closest('tr').classList.toggle('inactive', !box.checked);
+      if (field === 'active') loadUsers(); // status label and Delete button depend on it
     } catch (err) {
       box.checked = !box.checked;
       ES().toast(err.message, 'err');

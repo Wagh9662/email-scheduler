@@ -61,6 +61,7 @@ router.delete('/users/:id', async (req, res, next) => {
   try {
     const user = findManagedUser(req);
     if (!user) return res.status(404).json({ error: 'User not found.' });
+    if (user.active !== false) return res.status(409).json({ error: 'Deactivate this user first, then delete.' });
     const userJobs = db.find(db.C.JOBS, (job) => job.userId === user.id);
     await jobsSvc.stopJobs(userJobs);
     await jobsSvc.deleteJobs(userJobs.filter((job) => job.status !== 'sending'));

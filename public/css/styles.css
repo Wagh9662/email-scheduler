@@ -588,3 +588,34 @@ body { background: radial-gradient(1200px 600px at 100% -10%, #eef0ff 0, transpa
 .invite-people li .muted { margin-left: auto; }
 .avatar.sm { width: 26px; height: 26px; border-radius: 50%; display: grid; place-items: center; font-size: 12px; font-weight: 700; color: #fff; background: var(--grad); flex: none; }
 @media (max-width: 520px) { .invite-link-row { flex-direction: column; } .invite-share .btn { flex: 1; } }
+
+/* ---------- admin users table: tidy columns ---------- */
+.admin-table th { white-space: nowrap; font-size: 12px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); font-weight: 650; }
+.admin-table td { vertical-align: middle; padding-top: 12px; padding-bottom: 12px; }
+.admin-table .num { text-align: center; font-variant-numeric: tabular-nums; }
+.admin-table .right { text-align: right; }
+.u-cell { display: flex; align-items: center; gap: 10px; min-width: 210px; }
+.u-text { display: flex; flex-direction: column; min-width: 0; }
+.u-text b { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 220px; }
+.u-mail { color: var(--muted); font-size: 12.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 220px; }
+.dt { display: flex; flex-direction: column; white-space: nowrap; line-height: 1.35; }
+.tag { display: inline-flex; align-items: center; padding: 2px 9px; border-radius: 999px; font-size: 11.5px; font-weight: 650; white-space: nowrap; }
+.tag.ok { background: var(--ok-soft); color: var(--ok); }
+.tag.no { background: var(--err-soft); color: var(--err); }
+.tag.off { background: #f3f4f6; color: var(--muted); }
+.status-cell { display: flex; align-items: center; gap: 8px; }
+.admin-table tr.inactive td { background: #fafafa; }
+.admin-table tr.inactive .u-text b { color: var(--muted); }
+@media (max-width: 760px) {
+  .admin-table tr { border: 1px solid var(--line); border-radius: 12px; margin-bottom: 10px; padding: 6px 4px; }
+  .admin-table td { align-items: center; padding: 6px 10px; }
+  .admin-table td[data-label="User"]::before { display: none; }
+  .admin-table .num, .admin-table .right { text-align: right; }
+  .u-cell { min-width: 0; } .u-text b, .u-mail { max-width: 60vw; }
+  .dt { align-items: flex-end; }
+}
+#adminModal .modal-card { width: min(1240px, 100%); }
+.admin-table th, .admin-table td { padding-left: 10px; padding-right: 10px; }
+.admin-table td[data-label="Invited by"] { white-space: nowrap; }
+.u-cell { min-width: 190px; }
+.u-text b, .u-mail { max-width: 200px; }
