@@ -20,7 +20,7 @@ const resumeUpload = multer({
 
 router.get('/settings', (req, res) => res.json(jobfinder.publicSettings(req.user.id)));
 
-router.put('/settings', async (req, res, next) => {
+router.put('/settings', limits.jobFinderSettings, async (req, res, next) => {
   try {
     const previous = jobfinder.settingsOf(req.user.id);
     let next;

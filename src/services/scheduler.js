@@ -32,6 +32,12 @@ async function waitOrStop(job, ms) {
     await sleep(Math.min(500, end - Date.now()));
   }
 }
+// Counts sent mail against the daily quota. Never throws: the mail is already out, so a counter problem must
+// not make the job look unsent (that would send it again). Problems are logged.
+const countUsed = (ctx, count) => mailer.addUsed(ctx.quotaKey, count)
+  .catch((error) => console.error('[scheduler] quota not counted:', error.message));
+// Saves progress without throwing (used right after a send, when a failed save must not cause a resend).
+const persistQuietly = (job) => persist(job).catch((error) => console.error('[scheduler] job', job.id, 'not saved:', error.message));
 function retryLater(job, ms, message) {
   job.status = 'pending';
   job.sendAt = new Date(Date.now() + ms).toISOString();
@@ -76,11 +82,12 @@ async function sendTogether(job, ctx) {
       subject: job.subject, [job.isHtml ? 'html' : 'text']: job.body,
       attachments: await jobsSvc.loadAttachments(job),
     });
-    await mailer.addUsed(ctx.quotaKey, needed);
+    // Sent: mark it at once; counting the quota cannot fail the job any more.
     job.status = 'sent';
     job.sentAt = new Date().toISOString();
     job.messageId = info.messageId;
     delete job.error;
+    await countUsed(ctx, needed);
   } catch (e) {
     job.attempts = (job.attempts || 0) + 1;
     job.error = e.message;
@@ -123,7 +130,7 @@ async function sendOneByOne(job, ctx) {
           bcc: i === 0 && job.bcc.length ? job.bcc : undefined,
           subject: job.subject, [job.isHtml ? 'html' : 'text']: job.body, attachments,
         });
-        await mailer.addUsed(ctx.quotaKey, needed);
+        await countUsed(ctx, needed); // never throws: this recipient is not counted as an error
       }
       consecutiveErrors = 0;
     } catch (e) {
@@ -133,7 +140,7 @@ async function sendOneByOne(job, ctx) {
       job.failedList.push({ email: isWa ? '+' + recipient : recipient, error: e.message });
     }
     job.done = i + 1;
-    await persist(job); // after every recipient, so a restart continues where it stopped and never resends
+    await persistQuietly(job); // after every recipient, so a restart continues where it stopped and never resends
     if (job.done < job.to.length) await waitOrStop(job, isWa ? wa.randomDelay() : config.SEND_DELAY_MS);
   }
   job.status = job.failedList.length === job.to.length ? 'failed' : 'sent';
@@ -145,6 +152,7 @@ async function runJob(job) {
   runningUsers.add(job.userId);
   runningJobs.add(job.id);
   runningCount++;
+  let sendFinished = false;
   try {
     job.status = 'sending';
     await persist(job);
@@ -161,6 +169,7 @@ async function runJob(job) {
       if (job.separate || job.channel === 'whatsapp') await sendOneByOne(job, ctx);
       else await sendTogether(job, ctx);
     }
+    sendFinished = ['sent', 'failed', 'cancelled'].includes(job.status);
     delete job.cancelRequested;
     if (['sent', 'failed'].includes(job.status) && !job.nextId) {
       const next = makeNextJob(job);
@@ -170,6 +179,9 @@ async function runJob(job) {
     await persist(job);
   } catch (e) {
     console.error('[scheduler] job', job.id, e.message);
+    // After the mail went out (status sent/failed/cancelled) a later problem (next repeat, files, saving) must
+    // never put the job back in the queue: that would send it again. Only save its final state.
+    if (sendFinished) { await persistQuietly(job); return; }
     try { retryLater(job, 5 * 60 * 1000, 'Temporary problem, retrying in 5 minutes.'); await persist(job); } catch { /* ignore */ }
   } finally {
     runningUsers.delete(job.userId);

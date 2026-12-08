@@ -9,7 +9,8 @@
 
   const modal = $('#jobFinderModal');
   const setupForm = $('#jfSetupPane');
-  const state = { view: 'all', status: 'all', portal: '', search: '', strong: false, sort: 'score', minSalary: '', page: 1, pages: 1 };
+  const DEFAULT_STATE = { view: 'all', status: 'all', portal: '', search: '', strong: false, sort: 'score', minSalary: '', page: 1, pages: 1 };
+  const state = { ...DEFAULT_STATE };
   const PANES = { jobs: '#jfJobsPane', tracker: '#jfTrackerPane', stats: '#jfStatsPane', setup: '#jfSetupPane', hr: '#jfHrPane' };
   const MAX_BULK_STATUS = 100;
   let settings = null;
@@ -26,6 +27,8 @@
   const scoreClass = (score) => (score >= 70 ? 'high' : score >= 40 ? 'mid' : 'low');
   const STATUS_LABEL = { new: 'New', applied: 'Applied', replied: 'Replied', interview: 'Interview', offer: 'Offer', rejected: 'Rejected', ignored: 'Ignored' };
   const TRACKED = ['applied', 'replied', 'interview', 'offer', 'rejected'];
+  // Jobs past "applied" are managed in the Tracker: the Jobs list must not mark them applied, ignore or reset them.
+  const isTracked = (job) => !!job && ['replied', 'interview', 'offer', 'rejected'].includes(job.status);
   // 3.4 -> "3.4", 6 -> "6"
   const lpaNumber = (value) => String(Math.round(Number(value) * 10) / 10);
   // { min: 3.4, max: 6.5 } -> "₹3.4–6.5 LPA"
@@ -71,7 +74,18 @@
     }
     fillSetup();
     renderStatus();
-    if (!settings.gmail || !(settings.keywords || []).length) { showTab('setup'); return; }
+    if (!settings.gmail || !(settings.keywords || []).length) {
+      // Not set up yet: the Jobs tab says so instead of staying blank.
+      listRequest += 1;
+      pageItems = new Map();
+      renderSelection();
+      $('#jfInfo').textContent = '';
+      $('#jfPager').classList.add('hidden');
+      $('#jfNewCount').classList.add('hidden');
+      $('#jfList').innerHTML = `<div class="empty">${icon('briefcase')}<span>Add your Gmail address and keywords in <a href="#" data-goto-setup>Setup</a> to see matching jobs here.</span></div>`;
+      showTab('setup');
+      return;
+    }
     loadPosts();
   }
   $('#jobFinderBtn').addEventListener('click', open);
@@ -83,6 +97,17 @@
     pageItems = new Map();
     selected.clear();
     focusIndex = -1;
+    // The next account starts with clean filters, search and page.
+    Object.assign(state, DEFAULT_STATE);
+    $('#jfSearch').value = '';
+    $('#jfFilter').value = 'all';
+    $('#jfPortal').value = '';
+    $('#jfSort').value = 'score';
+    $('#jfMinSalary').value = '';
+    $('#jfStrong').checked = false;
+    $$('[data-jf-view]').forEach((b) => { b.classList.toggle('active', b.dataset.jfView === 'all'); b.setAttribute('aria-pressed', String(b.dataset.jfView === 'all')); });
+    $('#jfFilters').classList.remove('hidden');
+    $('#jfInfo').textContent = '';
     renderSelection();
     $('#jfList').innerHTML = '';
     $('#jfStatus').innerHTML = '';
@@ -120,6 +145,12 @@
     try {
       const data = await ES().api(`/api/jobfinder/posts?${listQuery()}`);
       if (id !== listRequest) return;
+      // An action emptied the last page (e.g. ignored all its jobs): show the new last page instead.
+      if (!data.items.length && data.page > 1 && data.page > (data.pages || 1)) {
+        state.page = data.pages || 1;
+        loadPosts();
+        return;
+      }
       state.pages = data.pages || 1;
       listViewed = true;
       renderPosts(data);
@@ -149,7 +180,7 @@
     const top = state.view === 'top';
     $('#jfInfo').textContent = top
       ? `${data.items.length} best new job${data.items.length === 1 ? '' : 's'} from the last day`
-      : `${data.total} job${data.total === 1 ? '' : 's'} · new ${c.new || 0} · applied ${c.applied || 0} · replied ${c.replied || 0}`;
+      : `${data.total} job${data.total === 1 ? '' : 's'} · new ${c.new || 0} · applied ${c.applied || 0} · replied ${c.replied || 0}${c.interview ? ` · interview ${c.interview}` : ''}${c.offer ? ` · offer ${c.offer}` : ''}${c.rejected ? ` · rejected ${c.rejected}` : ''}`;
     $('#jfPage').textContent = `Page ${data.page} of ${data.pages}`;
     $('#jfPrev').disabled = data.page <= 1;
     $('#jfNext').disabled = data.page >= data.pages;
@@ -173,7 +204,7 @@
       ? `<span class="tag money"${job.salary ? ` data-tip="${esc(job.salary)}"` : ''}>${esc(lpa)}</span>`
       : job.salary ? `<span class="tag money">${esc(job.salary)}</span>` : '';
     const also = (job.alsoOn || []).filter((entry) => entry && entry.portal && safeUrl(entry.url) !== '#');
-    const tracked = ['interview', 'offer', 'rejected'].includes(job.status);
+    const tracked = isTracked(job);
     return `
       <article class="jf-job ${esc(job.status)}${selected.has(job.id) ? ' picked' : ''}" data-id="${esc(job.id)}" tabindex="-1" aria-label="${esc(job.title)}${job.company ? ` at ${esc(job.company)}` : ''}">
         <div class="jf-lead">
@@ -201,11 +232,11 @@
           <a class="btn primary sm" href="${esc(safeUrl(job.url))}" target="_blank" rel="noopener" data-open="${esc(job.id)}">${icon('external')}Open &amp; apply</a>
           ${tracked
     ? `<button type="button" class="btn ghost sm" data-track>${icon('kanban')}In tracker</button>`
-    : job.status === 'applied' || job.status === 'replied'
+    : job.status === 'applied'
       ? `<button type="button" class="btn ghost sm" data-status="new">Undo applied</button>`
       : `<button type="button" class="btn ghost sm" data-status="applied">${icon('check')}Mark applied</button>`}
           <button type="button" class="btn ghost sm" data-email>${icon('mail')}Apply by email</button>
-          ${job.status === 'ignored' ? '<button type="button" class="btn ghost sm" data-status="new">Restore</button>' : '<button type="button" class="act" data-status="ignored">Ignore</button>'}
+          ${tracked ? '' : job.status === 'ignored' ? '<button type="button" class="btn ghost sm" data-status="new">Restore</button>' : '<button type="button" class="act" data-status="ignored">Ignore</button>'}
         </div>
       </article>`;
   }
@@ -256,14 +287,18 @@
 
   // Mark many jobs applied / ignored in one request.
   async function bulkStatus(status) {
-    const ids = [...selected.keys()];
-    if (!ids.length || bulkBusy || ids.length > MAX_BULK_STATUS) return;
+    if (!selected.size || bulkBusy || selected.size > MAX_BULK_STATUS) return;
+    // Tracker jobs (replied / interview / offer / rejected) keep their stage; applied jobs are not "applied" again.
+    const ids = [...selected.values()].filter((job) => !isTracked(job) && !(status === 'applied' && job.status === 'applied')).map((job) => job.id);
+    const kept = selected.size - ids.length;
+    const keptText = kept ? ` ${kept} already in the tracker or applied – not changed.` : '';
+    if (!ids.length) { ES().toast(`Nothing to change.${keptText}`, 'warn'); return; }
     bulkBusy = true;
     renderSelection();
     try {
       const r = await ES().api('/api/jobfinder/posts', jsonRequest('PATCH', { ids, status }));
       const updated = Number(r && r.updated) || 0;
-      const text = `${updated} job${updated === 1 ? '' : 's'} ${status === 'applied' ? 'marked as applied' : 'ignored'}.`;
+      const text = `${updated} job${updated === 1 ? '' : 's'} ${status === 'applied' ? 'marked as applied' : 'ignored'}.${keptText}`;
       ES().toast(text);
       announce(text);
       selected.clear();
@@ -307,7 +342,8 @@
 
   // After opening the portal, offer a one-tap "mark applied".
   function offerMarkApplied(card) {
-    if (card.classList.contains('applied')) return;
+    const job = pageItems.get(card.dataset.id);
+    if (!job || !['new', 'ignored'].includes(job.status)) return;
     setTimeout(() => {
       if (card.querySelector('.jf-ask')) return;
       card.querySelector('.jf-main').insertAdjacentHTML('beforeend', '<div class="jf-ask">Did you apply? <button type="button" class="btn primary xs" data-status="applied">Yes, mark applied</button></div>');
@@ -315,6 +351,7 @@
   }
 
   $('#jfList').addEventListener('click', (e) => {
+    if (e.target.closest('[data-goto-setup]')) { e.preventDefault(); showTab('setup'); return; }
     const card = e.target.closest('.jf-job');
     if (!card) return;
     focusIndex = cards().indexOf(card);
@@ -428,8 +465,14 @@
   const SHORTCUTS = {
     j: () => focusCard(focusIndex + 1),
     k: () => focusCard(focusIndex <= 0 ? 0 : focusIndex - 1),
-    a: (current) => setStatus(current.job.id, 'applied'),
-    i: (current) => setStatus(current.job.id, 'ignored'),
+    a: (current) => {
+      if (isTracked(current.job) || current.job.status === 'applied') { announce(`${current.job.title} is already ${STATUS_LABEL[current.job.status] || current.job.status}.`); return; }
+      setStatus(current.job.id, 'applied');
+    },
+    i: (current) => {
+      if (isTracked(current.job)) { announce(`${current.job.title} is in the tracker (${STATUS_LABEL[current.job.status]}) – change it there.`); return; }
+      setStatus(current.job.id, 'ignored');
+    },
     o: (current) => {
       const url = safeUrl(current.job.url);
       if (url === '#') return;

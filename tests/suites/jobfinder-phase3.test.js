@@ -71,6 +71,29 @@ function matcherTests() {
   ok('learning: up to -10 for jobs repeatedly ignored, with a reason', disliked.score === 70 - 10 && disliked.reasons.includes('You often ignore similar jobs'), `${disliked.score}`);
   const many = learning.addToLearning(null, Array.from({ length: 150 }, (_, i) => applied(`role${i} skill${i}`, `company ${i}`)));
   ok('learning: counters capped (200 words, 200 companies)', Object.keys(many.tokens).length === 200 && Object.keys(many.companies).length === 150);
+  ok('learning: when the counters are full a new word still gets in (oldest unused ones leave)', 'skill149' in many.tokens && !('role0' in many.tokens));
+  const strongOld = { tokens: Object.fromEntries(Array.from({ length: 200 }, (_, i) => [`old${i}`, [15, 0]])), companies: {} };
+  const withNew = learning.addToLearning(strongOld, [applied('Freshword', 'New Co')]);
+  ok('learning: a new preference enters full counters even against high old counts', same(withNew.tokens.freshword, [1, 0]) && Object.keys(withNew.tokens).length === 200 && !('old0' in withNew.tokens));
+  const capped = learning.addToLearning(null, Array.from({ length: 30 }, () => applied('Cappedword', 'Cap Co')));
+  ok('learning: one counter never goes above 20', same(capped.tokens.cappedword, [learning.MAX_COUNT, 0]) && learning.MAX_COUNT === 20);
+  const once = learning.addToLearning(null, [{ post: { title: 'Toggle Tester', company: 'T Co', status: 'new', learnedAs: ['applied'] }, status: 'applied' }]);
+  ok('learning: a post already counted as applied is not counted again (applied -> new -> applied)', once === null);
+  const flip = learning.addToLearning(null, [{ post: { title: 'Flip Tester', company: 'F Co', status: 'new', learnedAs: ['applied'] }, status: 'ignored' }]);
+  ok('learning: the same post can still count once as ignored', !!flip && same(flip.tokens.flip, [0, 1]));
+
+  // scam words: real job titles with "investment" are not flagged
+  const scamOf = (title) => scoreJob({ ...base, title }, profile).scam;
+  ok('scam: "Investment Banking QA Analyst" is a real job, not flagged', !scamOf('Investment Banking QA Analyst') && !scamOf('Investment Operations Tester'));
+  ok('scam: money asked from the applicant is flagged', !!scamOf('QA Tester - investment required') && !!scamOf('Tester job invest ₹5000') && !!scamOf('Data tester, pay deposit to join') && !!scamOf('Security deposit required'));
+
+  // HR emails in text: long input is cut before the search (no slow pattern on huge cards)
+  const { emailsInText } = require('../../src/lib/hrEmail');
+  const huge = `hr@acmetest.example ${'a.'.repeat(200000)}`;
+  const timer = Date.now();
+  const found = emailsInText(huge);
+  ok('emailsInText: huge text searched quickly, address at the start still found', Date.now() - timer < 500 && found[0] === 'hr@acmetest.example', `${Date.now() - timer} ms`);
+  ok('emailsInText: an address after the first 5000 characters is ignored', emailsInText(`${'x '.repeat(3000)} hr@late.example`).length === 0);
 }
 
 // ---------- service + HTTP ----------
@@ -87,7 +110,13 @@ const card = (href, title, company, location) => `<table><tr><td><a href="${href
   await db.init();
   const alerts = require('../fixtures/alerts.json').map((a, i) => ({ ...a, messageId: `<p3-${i}@test>`, date: new Date() }));
   const extraAlerts = [];
-  mailbox.scan = async (account, { skipIds }) => ({ alerts: [...alerts, ...extraAlerts].filter((a) => !skipIds.has(a.messageId)), replies: [], hrSenders: [] });
+  const daysAsked = [];
+  let scanFails = false;
+  mailbox.scan = async (account, { skipIds, days }) => {
+    daysAsked.push(days);
+    if (scanFails) throw new Error('Gmail is not reachable.');
+    return { alerts: [...alerts, ...extraAlerts].filter((a) => !skipIds.has(a.messageId)), replies: [], hrSenders: [] };
+  };
 
   const jobfinder = require('../../src/services/jobfinder');
   const auth = require('../../src/auth');
@@ -123,7 +152,7 @@ const card = (href, title, company, location) => `<table><tr><td><a href="${href
   const first = await jobfinder.check(user.id);
   ok('check: same job from two portals saved once', first.jobs === 7 && first.added === 7, JSON.stringify(first));
   const acme = await posts.findOne({ userId: user.id, portal: 'indeed', title: 'QA Engineer' });
-  ok('grouping: the other portal is listed in alsoOn', acme && acme.groupKey === 'qa engineer|acme testing' && same(acme.alsoOn, [{ portal: 'linkedin', url: 'https://www.linkedin.com/jobs/view/1002/' }]), JSON.stringify(acme && acme.alsoOn));
+  ok('grouping: the other portal is listed in alsoOn', acme && acme.groupKey === 'qa engineer|acme testing|mumbai' && same(acme.alsoOn, [{ portal: 'linkedin', url: 'https://www.linkedin.com/jobs/view/1002/' }]), JSON.stringify(acme && acme.alsoOn));
   ok('salary and seniority stored on posts', same(acme.salaryLpa, { min: 3.6, max: 5.4 }) && (await posts.findOne({ userId: user.id, portal: 'naukri', title: 'Automation Tester' })).seniority === 'mid');
   const alert = sentMessages.filter((m) => m.uid === user.id);
   ok('instant alert: ONE message with the new posts at or above the threshold', alert.length === 1 && /QA Engineer – Acme Testing Pvt Ltd \(80%\)/.test(alert[0].text) && /Automation Tester/.test(alert[0].text) && !/QA Analyst/.test(alert[0].text) && /indeed\.com\/viewjob/.test(alert[0].text), alert[0] ? '' : 'no message');
@@ -132,6 +161,35 @@ const card = (href, title, company, location) => `<table><tr><td><a href="${href
   const acmeAfter = await posts.findOne({ id: acme.id });
   ok('grouping: same job from a third portal in a later check is appended, not added', second.added === 0 && acmeAfter.alsoOn.length === 2 && acmeAfter.alsoOn[1].portal === 'shine', JSON.stringify(second));
   ok('instant alert: nothing sent when no new strong posts', sentMessages.filter((m) => m.uid === user.id).length === 1);
+
+  // grouping rules: city in the key, no company = no group, same portal + other id = its own post
+  const { groupKeyOf, toPosts, mergeWithSaved } = jobfinder;
+  ok('grouping: key has title, company and city', groupKeyOf({ title: 'QA Engineer', company: 'Acme Testing Pvt Ltd', location: 'Mumbai, Maharashtra' }) === 'qa engineer|acme testing|mumbai');
+  ok('grouping: no company name -> never grouped', groupKeyOf({ title: 'QA Engineer', company: '', location: 'Mumbai' }) === null);
+  const shineCards = card('https://www.shine.com/jobs/qa-engineer/acme/201', 'QA Engineer', 'Acme Testing', 'Mumbai')
+    + card('https://www.shine.com/jobs/qa-engineer/acme/202', 'QA Engineer', 'Acme Testing', 'Mumbai')
+    + card('https://www.shine.com/jobs/qa-engineer/acme/203', 'QA Engineer', 'Acme Testing', 'Pune');
+  const grouped = toPosts('group-user', [{ from: 'alerts@shine.com', date: new Date(), html: shineCards }], { keywords: ['qa'] });
+  ok('grouping: two listings on the same portal (different ids) are both kept', grouped.length === 3, `${grouped.length}`);
+  ok('grouping: same title + company in another city is another group', new Set(grouped.map((p) => p.groupKey)).size === 2);
+  const savedOnShine = await mergeWithSaved(user.id, toPosts(user.id, [{ from: 'alerts@shine.com', date: new Date(), html: card('https://www.shine.com/jobs/qa-engineer/acme/299', 'QA Engineer', 'Acme Testing', 'Mumbai') }], { keywords: ['qa'] }));
+  ok('grouping: a saved post whose alsoOn already has this portal does not swallow a different listing of it', savedOnShine.length === 1, `${savedOnShine.length}`);
+
+  // Gmail look-back: from the last SUCCESSFUL check (lastOkAt) plus a day, 2..14 days (5 days ago -> 7)
+  ok('check: lastOkAt saved on success', !!jobfinder.settingsOf(user.id).lastOkAt);
+  await db.put(db.C.JOB_FINDER, { ...jobfinder.settingsOf(user.id), lastOkAt: new Date(Date.now() - 5 * 86400e3).toISOString() });
+  scanFails = true;
+  await jobfinder.check(user.id).catch(() => null);
+  scanFails = false;
+  const afterFail = jobfinder.settingsOf(user.id);
+  ok('check: a failed check keeps lastOkAt and reads back to it next time', daysAsked[daysAsked.length - 1] === 7 && Date.now() - Date.parse(afterFail.lastOkAt) > 4 * 86400e3 && !!afterFail.lastError, daysAsked.join());
+  await jobfinder.check(user.id);
+  ok('check: after a success the look-back is short again', daysAsked[daysAsked.length - 1] === 7 && jobfinder.settingsOf(user.id).lastError === null && Date.now() - Date.parse(jobfinder.settingsOf(user.id).lastOkAt) < 60e3);
+  await db.put(db.C.JOB_FINDER, { ...jobfinder.settingsOf(user.id), lastOkAt: new Date(Date.now() - 40 * 86400e3).toISOString() });
+  await jobfinder.check(user.id);
+  ok('check: look-back capped at 14 days', daysAsked[daysAsked.length - 1] === 14, daysAsked.join());
+  await jobfinder.check(user.id);
+  ok('check: look-back at least 2 days', daysAsked[daysAsked.length - 1] === 2, daysAsked.join());
 
   // list: sort, salary filter, top view, seen / isNew
   const bySalary = (await call('/posts?sort=salary&status=any', { token: T })).data.items;
@@ -157,9 +215,9 @@ const card = (href, title, company, location) => `<table><tr><td><a href="${href
   ok('view=top: older posts are not top picks', (await call('/posts?view=top', { token: T })).data.items.length === 0);
   const seen = await call('/seen', { method: 'POST', token: T });
   ok('POST /seen returns the time', seen.status === 200 && Math.abs(Date.parse(seen.data.lastSeenAt) - Date.now()) < 5000);
-  await posts.updateOne({ id: acme.id }, { $set: { receivedAt: new Date(Date.now() + 60e3) } });
+  await posts.updateOne({ id: acme.id }, { $set: { createdAt: new Date(Date.now() + 60e3) } });
   const afterSeen = (await call('/posts?status=any&pageSize=50', { token: T })).data;
-  ok('isNew: only posts received after the last visit', afterSeen.lastSeenAt === seen.data.lastSeenAt && afterSeen.items.filter((p) => p.isNew).map((p) => p.id).join() === acme.id);
+  ok('isNew: only posts saved after the last visit (even with an older alert date)', afterSeen.lastSeenAt === seen.data.lastSeenAt && afterSeen.items.filter((p) => p.isNew).map((p) => p.id).join() === acme.id);
 
   // bulk status change
   const all = afterSeen.items;
@@ -178,6 +236,10 @@ const card = (href, title, company, location) => `<table><tr><td><a href="${href
   const bulkApply = await call('/posts', { method: 'PATCH', token: T, body: { ids: [tester.id, analyst.id], status: 'applied' } });
   const appliedDocs = await posts.find({ id: { $in: [tester.id, analyst.id] } }).toArray();
   ok('bulk applied: follow-up set 7 days later and appliedAt kept', bulkApply.data.updated === 2 && appliedDocs.every((d) => d.followUpAt instanceof Date && Math.abs(d.followUpAt - Date.now() - 7 * 86400e3) < 60e3 && d.appliedAt instanceof Date));
+  const toInterview = await call(`/posts/${tester.id}`, { method: 'PATCH', token: T, body: { status: 'interview' } });
+  const bulkOverTracker = await call('/posts', { method: 'PATCH', token: T, body: { ids: [tester.id], status: 'ignored' } });
+  ok('bulk: tracker stages (interview) are never changed', toInterview.status === 200 && bulkOverTracker.data.updated === 0 && (await posts.findOne({ id: tester.id })).status === 'interview');
+  await posts.updateOne({ id: tester.id }, { $set: { status: 'applied' } });
   const learned = jobfinder.settingsOf(user.id).learning;
   ok('bulk: learning counters fed (applied and ignored words)', learned && same(learned.tokens.tester, [1, 0]) && same(learned.tokens.voice, [0, 1]) && same(learned.companies['gamma tech'], [1, 0]), JSON.stringify(learned && learned.tokens));
   ok('learning counters are not in public settings', !('learning' in (await call('/settings', { token: T })).data));
@@ -210,6 +272,7 @@ const card = (href, title, company, location) => `<table><tr><td><a href="${href
   const board = (await call('/tracker', { token: T })).data;
   ok('tracker: five columns with counts', same(Object.keys(board.columns), ['applied', 'replied', 'interview', 'offer', 'rejected']) && same(board.counts, { applied: 1, replied: 1, interview: 1, offer: 0, rejected: 1 }), JSON.stringify(board.counts));
   ok('tracker: items in the right column, public shape', board.columns.interview[0].id === acme.id && board.columns.applied[0].id === tester.id && !('userId' in board.columns.applied[0]));
+  ok('tracker: only the fields the board needs are read', !('reasons' in board.columns.applied[0]) && !('tags' in board.columns.applied[0]) && 'title' in board.columns.applied[0]);
   ok("tracker: another user's board is empty", Object.values((await call('/tracker', { token: O })).data.counts).every((n) => n === 0));
 
   // stats
@@ -232,6 +295,19 @@ const card = (href, title, company, location) => `<table><tr><td><a href="${href
   ok('reminders: users with nothing due get no message', !sentMessages.some((m) => m.uid === other.id));
   await jobfinder.sendDueReminders();
   ok('reminders: sent only once per day', sentMessages.filter((m) => m.uid === user.id).length === 1 && jobfinder.settingsOf(user.id).lastReminderDay === today);
+  const remindedPost = await posts.findOne({ id: tester.id });
+  ok('reminders: a reminded follow-up moves 3 days ahead (not sent every day)', Math.abs(remindedPost.followUpAt - Date.now() - 3 * 86400e3) < 60e3);
+  await posts.updateOne({ id: tester.id }, { $set: { followUpAt: new Date(Date.now() - 3600e3) } });
+  await db.put(db.C.JOB_FINDER, { ...jobfinder.settingsOf(user.id), lastReminderDay: null, lastError: null });
+  wa.isConnected = () => false;
+  sentMessages.length = 0;
+  await jobfinder.sendDueReminders();
+  wa.isConnected = () => true;
+  const failedReminder = jobfinder.settingsOf(user.id);
+  ok('reminders: when sending fails the day is not marked done and the error is saved', failedReminder.lastReminderDay !== today && /reminders not sent/.test(failedReminder.lastError || '') && sentMessages.length === 0);
+  ok('reminders: a failed reminder does not move the follow-up', (await posts.findOne({ id: tester.id })).followUpAt < new Date());
+  await jobfinder.sendDueReminders();
+  ok('reminders: retried at the next loop once sending works', sentMessages.filter((m) => m.uid === user.id).length === 1 && jobfinder.settingsOf(user.id).lastReminderDay === today);
 
   // one-time upgrade of posts saved before Phase 3
   const legacy = await auth.register({ name: 'Legacy User', email: 'legacy3@example.com', password: 'Str0ng@Pass' });
@@ -241,16 +317,31 @@ const card = (href, title, company, location) => `<table><tr><td><a href="${href
   const upgrade = await jobfinder.upgradeOldPosts({ pauseMs: 0 });
   const upgraded = await posts.find({ userId: legacy.id }).sort({ id: 1 }).toArray();
   ok('upgrade: only users with old posts are rescored', upgrade.users === 1 && upgrade.posts === 2, JSON.stringify(upgrade));
-  ok('upgrade: old posts get score, salary, seniority and group key', upgraded[0].score === 70 && same(upgraded[0].salaryLpa, { min: 3.36, max: 3.36 }) && upgraded[1].seniority === 'senior' && upgraded[0].groupKey === 'qa engineer|old co');
+  ok('upgrade: old posts get score, salary, seniority and group key', upgraded[0].score === 70 && same(upgraded[0].salaryLpa, { min: 3.36, max: 3.36 }) && upgraded[1].seniority === 'senior' && upgraded[0].groupKey === 'qa engineer|old co|pune');
   ok('upgrade: unknown seniority stored as null so it is not upgraded again', upgraded[0].seniority === null && Object.prototype.hasOwnProperty.call(upgraded[0], 'seniority'));
   ok('upgrade: a second start finds nothing to do', same(await jobfinder.upgradeOldPosts({ pauseMs: 0 }), { users: 0, posts: 0 }));
+
+  // learning: toggling applied -> new -> applied counts the post once
+  const mech = all.find((p) => p.title === 'Mechanical Engineer');
+  const mechBefore = (jobfinder.settingsOf(user.id).learning.tokens || {}).mechanical || [0, 0];
+  for (const status of ['applied', 'new', 'applied']) await call(`/posts/${mech.id}`, { method: 'PATCH', token: T, body: { status } });
+  await call('/posts', { method: 'PATCH', token: T, body: { ids: [mech.id], status: 'new' } });
+  await call('/posts', { method: 'PATCH', token: T, body: { ids: [mech.id], status: 'applied' } });
+  const mechAfter = jobfinder.settingsOf(user.id).learning.tokens.mechanical;
+  ok('learning: a post toggled applied/new/applied is counted once', mechAfter[0] === mechBefore[0] + 1, JSON.stringify([mechBefore, mechAfter]));
+  ok('learning: the post remembers it was counted (learnedAs), not shown in the app', same((await posts.findOne({ id: mech.id })).learnedAs, ['applied']) && !('learnedAs' in (await call(`/posts/${mech.id}`, { method: 'PATCH', token: T, body: { notes: 'x' } })).data));
 
   // rescore keeps the new fields
   await db.put(db.C.JOB_FINDER, { ...jobfinder.settingsOf(user.id), keywords: ['mechanical'], experienceYears: 0 });
   await posts.updateMany({ userId: user.id }, { $unset: { salaryLpa: '', seniority: '' } });
   await jobfinder.rescore(user.id);
   const rescored = await posts.findOne({ id: acme.id });
-  ok('rescore refreshes salary, seniority and group key', same(rescored.salaryLpa, { min: 3.6, max: 5.4 }) && 'seniority' in rescored && rescored.groupKey === 'qa engineer|acme testing');
+  ok('rescore refreshes salary, seniority and group key', same(rescored.salaryLpa, { min: 3.6, max: 5.4 }) && 'seniority' in rescored && rescored.groupKey === 'qa engineer|acme testing|mumbai');
+
+  // saving settings (which can rescore everything) is rate limited
+  let limited = 0;
+  for (let i = 0; i < 12; i += 1) if ((await call('/settings', { method: 'PUT', token: T, body: { gmail: 'not-gmail@x.com' } })).status === 429) limited += 1;
+  ok('settings: saving is limited to 10 a minute', limited >= 2, `${limited} limited`);
 
   server.close();
   await mongo.close();

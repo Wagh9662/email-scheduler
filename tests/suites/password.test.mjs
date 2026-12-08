@@ -111,5 +111,27 @@ try { await auth.resetPassword(pending.token, 'Exp1red@Pass'); } catch (error) {
 ok('expired link rejected', /invalid or has expired/.test(expiredError), expiredError);
 ok('in-process: admin never gets a link', (await auth.createPasswordReset(ADMIN_USER)) === null);
 
+// ---------- the answer never waits for the link to be saved or mailed (timing must not reveal accounts) ----------
+{
+  const express = require('express');
+  const passwordRoutes = require('../../src/routes/password.routes');
+  const realCreate = auth.createPasswordReset;
+  let created = 0;
+  auth.createPasswordReset = () => new Promise((resolve) => setTimeout(() => { created += 1; resolve(null); }, 800));
+  const app = express();
+  app.use(express.json());
+  app.use('/api', passwordRoutes);
+  const server = app.listen(0);
+  await new Promise((resolve) => server.once('listening', resolve));
+  const started = Date.now();
+  const response = await fetch(`http://127.0.0.1:${server.address().port}/api/password/forgot`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email: 'slow.db@x.com' }) });
+  const took = Date.now() - started;
+  ok('forgot answers before the (slow) reset link is saved and mailed', response.status === 200 && took < 500 && created === 0, `${took} ms`);
+  await sleep(900);
+  ok('the reset link is still created in the background', created === 1);
+  auth.createPasswordReset = realCreate;
+  server.close();
+}
+
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

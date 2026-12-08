@@ -66,6 +66,10 @@ ok("Bob cannot delete Alice's document", (await call('/api/documents/' + cover.d
 ok('odd document id refused', (await call('/api/documents/..%2Fx', { method: 'DELETE', token: A })).status === 404);
 ok('owner deletes a document', (await call('/api/documents/' + docx.data.id, { method: 'DELETE', token: A })).data.ok === true
   && (await call('/api/documents', { token: A })).data.length === 2);
+const longName = `${'Very_Long_Resume_Name_'.repeat(8)}Final.pdf`; // 185 characters
+const longDoc = await call('/api/documents', { method: 'POST', token: A, form: docForm(PDF('long'), longName) });
+ok('upload: a long file name is shortened but keeps its extension (no server error)', longDoc.status === 201 && longDoc.data.name.length <= 120 && longDoc.data.name.endsWith('.pdf') && longDoc.data.contentType === 'application/pdf', `${longDoc.status} ${longDoc.data && (longDoc.data.name || longDoc.data.error)}`);
+if (longDoc.data && longDoc.data.id) await call('/api/documents/' + longDoc.data.id, { method: 'DELETE', token: A });
 const resumeId = resume.data.id;
 
 // ---------- attaching saved documents when scheduling ----------
@@ -171,11 +175,24 @@ ok('bulk: created posts marked applied, skipped one untouched', afterBulk.get(p1
 ok("bulk: Bob's post untouched", (await store.collection('job_posts').findOne({ id: b1.id })).status === 'new');
 const repeatBulk = await call('/api/jobfinder/apply-bulk', { method: 'POST', token: A, body: { ...bulkBody, postIds: [p1.id] } });
 ok('bulk: a job already applied to is never emailed twice', repeatBulk.data.created === 0 && /Already applied/.test((repeatBulk.data.skipped[0] || {}).reason || ''), JSON.stringify(repeatBulk.data));
+// Two bulk requests at the same moment for the same post: only one email is created.
+const raceA = post(alice.user.id, 'Race Tester', 'Race Co', 'Pune', 'hr@raceco.example');
+await store.collection('job_posts').insertOne(raceA);
+const raceBody = { ...bulkBody, postIds: [raceA.id], startAt: new Date(Date.now() + 30 * 60000).toISOString() };
+const [race1, race2] = await Promise.all([
+  call('/api/jobfinder/apply-bulk', { method: 'POST', token: A, body: raceBody }),
+  call('/api/jobfinder/apply-bulk', { method: 'POST', token: A, body: raceBody }),
+]);
+const raceJobs = await store.collection('jobs').countDocuments({ jobPostId: raceA.id });
+ok('bulk: two requests at the same time never both email the same job', raceJobs === 1 && (race1.data.created || 0) + (race2.data.created || 0) === 1, `${raceJobs} jobs, created ${race1.data.created}+${race2.data.created}`);
+
 // A follow-up email on a job that moved on (e.g. Interview) keeps its stage.
 await call(`/api/jobfinder/posts/${p4.id}`, { method: 'PATCH', token: A, body: { status: 'interview' } });
+await store.collection('job_posts').updateOne({ id: p4.id }, { $set: { followUpAt: new Date(Date.now() - 86400e3) } });
 const followUp = await call(`/api/jobfinder/posts/${p4.id}/apply`, { method: 'POST', token: A, body: { to: 'hire@kappa.example', subject: 'Following up – Automation Tester', body: 'Just following up.' } });
 const afterFollowUp = new Map((await call('/api/jobfinder/posts?status=any&pageSize=50', { token: A })).data.items.map((p) => [p.id, p]));
 ok('follow-up email keeps an Interview job in Interview', followUp.status === 201 && afterFollowUp.get(p4.id).status === 'interview', afterFollowUp.get(p4.id) && afterFollowUp.get(p4.id).status);
+ok('follow-up email moves the next follow-up reminder 7 days ahead', Math.abs(Date.parse(afterFollowUp.get(p4.id).followUpAt) - Date.now() - 7 * 86400e3) < 120e3, afterFollowUp.get(p4.id).followUpAt);
 
 // Cancelling one shared job must not delete the file the other still needs.
 await call('/api/emails/' + j1.id, { method: 'DELETE', token: A });

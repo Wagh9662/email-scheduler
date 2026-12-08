@@ -20,33 +20,41 @@ function titleTokens(title) {
   return [...new Set(words.filter((word) => word.length >= 2 && !STOP_WORDS.has(word) && !/^\d+$/.test(word)))];
 }
 
-// Which counter a status change feeds: 'applied' (positive), 'ignored' (negative) or null.
-function kindOf(previousStatus, nextStatus) {
-  if (POSITIVE.includes(nextStatus) && !LIKED.includes(previousStatus)) return 'applied';
-  if (NEGATIVE.includes(nextStatus) && previousStatus !== 'ignored') return 'ignored';
-  return null;
-}
+// The most one counter can reach, so a few old habits never outweigh newer ones forever.
+const MAX_COUNT = 20;
 
-// Keeps the most used entries only. Counters are [applied, ignored].
+// Which counter a status change feeds: 'applied' (positive), 'ignored' (negative) or null.
+// learnedAs: kinds this post already counted for (stored on the post), so each post counts once per kind.
+function kindOf(previousStatus, nextStatus, learnedAs = []) {
+  let kind = null;
+  if (POSITIVE.includes(nextStatus) && !LIKED.includes(previousStatus)) kind = 'applied';
+  else if (NEGATIVE.includes(nextStatus) && previousStatus !== 'ignored') kind = 'ignored';
+  return kind && !(learnedAs || []).includes(kind) ? kind : null;
+}
+// The learnedAs mark a status change stores on the post (same write as the status), or undefined.
+const learnKindFor = (status) => (POSITIVE.includes(status) ? 'applied' : NEGATIVE.includes(status) ? 'ignored' : undefined);
+
+// Keeps the most recently used entries (the last ones in insertion order: bump moves a used entry to the end),
+// so new preferences can always come in and the oldest unused ones leave first. Counters are [applied, ignored].
 function cap(counters, max) {
   const entries = Object.entries(counters);
   if (entries.length <= max) return counters;
-  entries.sort((a, b) => (b[1][0] + b[1][1]) - (a[1][0] + a[1][1]));
-  return Object.fromEntries(entries.slice(0, max));
+  return Object.fromEntries(entries.slice(entries.length - max));
 }
 
-// Returns new counters after these changes: [{ post: { title, company, status }, status: nextStatus }].
+// Returns new counters after these changes: [{ post: { title, company, status, learnedAs? }, status: nextStatus }].
 function addToLearning(learning, changes) {
   const next = { tokens: { ...((learning || {}).tokens || {}) }, companies: { ...((learning || {}).companies || {}) } };
   let touched = false;
   for (const { post, status } of changes) {
-    const kind = kindOf(post.status, status);
+    const kind = kindOf(post.status, status, post.learnedAs);
     if (!kind) continue;
     touched = true;
     const slot = kind === 'applied' ? 0 : 1;
     const bump = (counters, key) => {
       const pair = counters[key] ? [...counters[key]] : [0, 0];
-      pair[slot] += 1;
+      pair[slot] = Math.min(MAX_COUNT, pair[slot] + 1);
+      delete counters[key]; // re-inserted last = most recently used
       counters[key] = pair;
     };
     titleTokens(post.title).forEach((token) => bump(next.tokens, token));
@@ -76,4 +84,4 @@ function learningAdjustment(job, learning) {
   return { boost: Math.min(MAX_BOOST, boost), penalty: Math.min(MAX_BOOST, penalty) };
 }
 
-module.exports = { titleTokens, addToLearning, learningAdjustment, emptyLearning, kindOf, MAX_TOKENS, MAX_COMPANIES };
+module.exports = { titleTokens, addToLearning, learningAdjustment, emptyLearning, kindOf, learnKindFor, MAX_TOKENS, MAX_COMPANIES, MAX_COUNT };

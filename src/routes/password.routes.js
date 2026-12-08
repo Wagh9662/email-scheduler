@@ -25,19 +25,20 @@ function resetEmail(user, link) {
   };
 }
 
-router.post('/password/forgot', limits.resetByIp, limits.resetByEmail, async (req, res, next) => {
-  try {
-    const reset = await auth.createPasswordReset(str((req.body || {}).email, 254));
-    if (reset) {
-      const link = `${linkOrigin(req)}/?reset=${encodeURIComponent(reset.token)}`;
-      // Not awaited: waiting for the mail server would make known addresses answer slower than unknown ones.
-      mailer.sendSystemMail(resetEmail(reset.user, link))
-        .catch((error) => console.error('[password reset] mail not sent:', error.message));
-    }
-    res.json({ ok: true, message: GENERIC_ANSWER });
-  } catch (error) {
-    next(error);
-  }
+// Creates the link and sends it in the background. The answer never waits for it: saving the link (database)
+// or the mail server would otherwise make known addresses answer slower than unknown ones.
+function sendResetLinkInBackground(email, origin) {
+  auth.createPasswordReset(email)
+    .then((reset) => {
+      if (!reset) return null;
+      return mailer.sendSystemMail(resetEmail(reset.user, `${origin}/?reset=${encodeURIComponent(reset.token)}`));
+    })
+    .catch((error) => console.error('[password reset] link not sent:', error.message));
+}
+
+router.post('/password/forgot', limits.resetByIp, limits.resetByEmail, (req, res) => {
+  sendResetLinkInBackground(str((req.body || {}).email, 254), linkOrigin(req));
+  res.json({ ok: true, message: GENERIC_ANSWER });
 });
 
 router.post('/password/reset', limits.login, async (req, res) => {

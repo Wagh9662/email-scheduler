@@ -191,11 +191,17 @@
 
   // "12 jobs · 9 have an HR email · 3 will be skipped" + the time span of the sends.
   function renderBulkPlan() {
-    const withEmail = bulkPosts.filter((job) => job.hrEmail).length;
-    const skip = bulkPosts.length - withEmail;
+    // The server skips jobs already applied to (or further in the tracker): count them apart.
+    const applied = bulkPosts.filter((job) => window.JobFinder.TRACKED.includes(job.status)).length;
+    const withEmail = bulkPosts.filter((job) => job.hrEmail && !window.JobFinder.TRACKED.includes(job.status)).length;
+    const noEmail = bulkPosts.length - applied - withEmail;
     const gap = Math.min(Math.max(parseInt($('#bkGap').value, 10) || 3, 1), 60);
     const minutes = Math.max(0, withEmail - 1) * gap;
-    $('#bkPlan').innerHTML = `${icon('info')}<span><b>${bulkPosts.length}</b> job${bulkPosts.length === 1 ? '' : 's'} selected · <b>${withEmail}</b> with an HR email${skip ? ` · <span class="warn-text">${skip} without one will be skipped${withEmail ? '' : ' – add HR emails in Job finder → HR contacts first'}</span>` : ''}${withEmail > 1 ? ` · one email every ${gap} min (about ${minutes} min in all)` : ''}.</span>`;
+    const skips = [
+      noEmail ? `${noEmail} without one will be skipped${withEmail ? '' : ' – add HR emails in Job finder → HR contacts first'}` : '',
+      applied ? `${applied} already applied will be skipped` : '',
+    ].filter(Boolean).map((text) => ` · <span class="warn-text">${text}</span>`).join('');
+    $('#bkPlan').innerHTML = `${icon('info')}<span><b>${bulkPosts.length}</b> job${bulkPosts.length === 1 ? '' : 's'} selected · <b>${withEmail}</b> to send${skips}${withEmail > 1 ? ` · one email every ${gap} min (about ${minutes} min in all)` : ''}.</span>`;
     $('#bkSubmit').disabled = bulkBusy || !withEmail;
   }
 

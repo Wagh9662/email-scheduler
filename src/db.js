@@ -2,6 +2,8 @@
 // Small collections are mirrored in memory so reads never hit the database in a loop;
 // every write goes straight to MongoDB. Attachment files are NOT kept in memory.
 
+const crypto = require('crypto');
+
 // Collection names (one place, used everywhere through db.C.*)
 const C = Object.freeze({
   USERS: 'users',
@@ -196,8 +198,9 @@ async function addJobPostLinks(updates) {
 }
 // Posts of a user that belong to these groups (same title + company), ONE query.
 async function jobPostsByGroupKeys(userId, groupKeys) {
-  if (!groupKeys.length) return [];
-  return collection(JOB_POSTS).find({ userId, groupKey: { $in: groupKeys } }, { projection: { _id: 0, id: 1, groupKey: 1, portal: 1, url: 1, alsoOn: 1 } }).toArray();
+  const keys = groupKeys.filter(Boolean); // posts without a group key (no company) are never grouped
+  if (!keys.length) return [];
+  return collection(JOB_POSTS).find({ userId, groupKey: { $in: keys } }, { projection: { _id: 0, id: 1, groupKey: 1, portal: 1, url: 1, alsoOn: 1 } }).toArray();
 }
 const SORTS = {
   score: { score: -1, receivedAt: -1 },
@@ -235,13 +238,18 @@ async function findJobPosts(userId, {
   };
 }
 // The update (an aggregation pipeline) that sets a post's status and/or tracker fields.
-// changes: { status?, notes?, interviewAt?, followUpAt? } (dates as Date or null). Becoming 'applied' sets a
-// follow-up reminder 7 days later unless one is set; the first applied-like status is kept as appliedAt.
+// changes: { status?, notes?, interviewAt?, followUpAt?, learnedAs? } (dates as Date or null). Becoming 'applied'
+// sets a follow-up reminder 7 days later unless one is set; the first applied-like status is kept as appliedAt.
+// learnedAs ('applied' | 'ignored') is added to the post's learnedAs list in the same write, so the learning
+// counters count each post at most once per kind.
 function postChangePipeline(changes, now = new Date()) {
   const set = {};
   if ('notes' in changes) set.notes = { $literal: String(changes.notes) }; // $literal: text is never read as an expression
   if ('interviewAt' in changes) set.interviewAt = { $literal: changes.interviewAt };
   if ('followUpAt' in changes) set.followUpAt = { $literal: changes.followUpAt };
+  if (changes.learnedAs === 'applied' || changes.learnedAs === 'ignored') {
+    set.learnedAs = { $setUnion: [{ $ifNull: ['$learnedAs', []] }, { $literal: [changes.learnedAs] }] };
+  }
   const { status } = changes;
   if (status) {
     if (!POST_STATUSES.includes(status)) throw new Error('Unknown status.');
@@ -260,9 +268,9 @@ async function updateJobPost(userId, id, changes) {
   const after = await collection(JOB_POSTS).findOne(filter, { projection: { _id: 0 } });
   return { before: fromStored(before).value, after: fromStored(after).value };
 }
-async function setJobPostStatus(userId, id, status) {
+async function setJobPostStatus(userId, id, status, { learnedAs } = {}) {
   if (!POST_STATUSES.includes(status)) throw new Error('Unknown status.');
-  const result = await updateJobPost(userId, id, { status });
+  const result = await updateJobPost(userId, id, { status, learnedAs });
   return result ? result.after : null;
 }
 // Every post of a user with only the fields scoring needs (used when the user changes keywords).
@@ -304,17 +312,60 @@ async function jobPostsByIds(userId, ids) {
   const docs = await collection(JOB_POSTS).find({ userId, id: { $in: ids.map(String) } }, { projection: { _id: 0 } }).toArray();
   return docs.map((doc) => fromStored(doc).value);
 }
-// Sets one status on many posts of one user with ONE call.
-async function setJobPostsStatus(userId, ids, status) {
+// Sets one status on many posts of one user with ONE call. onlyFrom: change only posts that are now in one
+// of these statuses (e.g. a reply must not move an Interview post back). learnedAs: see postChangePipeline.
+async function setJobPostsStatus(userId, ids, status, { onlyFrom = null, learnedAs } = {}) {
   if (!POST_STATUSES.includes(status)) throw new Error('Unknown status.');
   if (!ids.length) return 0;
-  const result = await collection(JOB_POSTS).updateMany({ userId, id: { $in: ids.map(String) } }, postChangePipeline({ status }));
+  const filter = { userId, id: { $in: ids.map(String) } };
+  if (Array.isArray(onlyFrom)) filter.status = { $in: onlyFrom.filter((value) => POST_STATUSES.includes(value)) };
+  const result = await collection(JOB_POSTS).updateMany(filter, postChangePipeline({ status, learnedAs }));
   return result.matchedCount;
 }
-// A user's posts in these statuses, newest status change first (the tracker board), ONE query.
-async function jobPostsInStatuses(userId, statuses, limit = 5000) {
-  const docs = await collection(JOB_POSTS).find({ userId, status: { $in: statuses } }, { projection: { _id: 0 } }).sort({ statusAt: -1 }).limit(limit).toArray();
-  return docs.map((doc) => fromStored(doc).value);
+// Moves the follow-up date of many posts of one user to `when` (a Date), ONE call. userId null = any user
+// (the daily reminder job, which works for several users at once with ids it read itself).
+async function setJobPostsFollowUp(userId, ids, when) {
+  if (!ids.length) return 0;
+  const filter = { id: { $in: ids.map(String) } };
+  if (userId) filter.userId = userId;
+  const result = await collection(JOB_POSTS).updateMany(filter, { $set: { followUpAt: when } });
+  return result.matchedCount;
+}
+const CLAIM_MINUTES = 10;
+// Bulk apply: claims posts that are still 'new' / 'ignored' and not claimed by another request in the last
+// CLAIM_MINUTES, with ONE conditional update, then reads back which ones this request got (ONE query).
+// Two requests at the same time can never both claim the same post. Returns the claimed ids.
+async function claimJobPosts(userId, ids) {
+  if (!ids.length) return [];
+  const now = new Date();
+  const token = crypto.randomBytes(12).toString('hex');
+  await collection(JOB_POSTS).updateMany({
+    userId, id: { $in: ids.map(String) }, status: { $in: ['new', 'ignored'] },
+    $or: [{ claimedAt: { $exists: false } }, { claimedAt: null }, { claimedAt: { $lt: new Date(now.getTime() - CLAIM_MINUTES * 60000) } }],
+  }, { $set: { claimedAt: now, claimToken: token } });
+  return collection(JOB_POSTS).distinct('id', { userId, claimToken: token });
+}
+// Gives claimed posts back (their email could not be scheduled), ONE call.
+async function releaseJobPostClaims(userId, ids) {
+  if (!ids.length) return;
+  await collection(JOB_POSTS).updateMany({ userId, id: { $in: ids.map(String) } }, { $unset: { claimedAt: '', claimToken: '' } });
+}
+// Fields the tracker board shows (smaller reads than whole posts).
+const TRACKER_FIELDS = ['id', 'status', 'title', 'company', 'location', 'url', 'portal', 'notes', 'interviewAt', 'followUpAt', 'statusAt',
+  'appliedAt', 'receivedAt', 'createdAt', 'hrEmail', 'score', 'salary', 'salaryLpa', 'seniority', 'alsoOn'];
+// A user's posts in these statuses for the tracker board, ONE aggregate: newest status change first, at most
+// `perStatus` per status, plus the full count per status. Returns { posts, counts }.
+async function jobPostsInStatuses(userId, statuses, perStatus = 50) {
+  const projection = { _id: 0, ...Object.fromEntries(TRACKER_FIELDS.map((field) => [field, 1])) };
+  const facets = Object.fromEntries(statuses.map((status, index) => [`s${index}`, [
+    { $match: { status } }, { $sort: { statusAt: -1 } }, { $limit: perStatus }, { $project: projection },
+  ]]));
+  facets.counts = [{ $group: { _id: '$status', n: { $sum: 1 } } }];
+  const [row] = await collection(JOB_POSTS).aggregate([{ $match: { userId, status: { $in: statuses } } }, { $facet: facets }]).toArray();
+  const posts = statuses.flatMap((status, index) => (row[`s${index}`] || []).map((doc) => fromStored(doc).value));
+  const counts = Object.fromEntries(statuses.map((status) => [status, 0]));
+  (row.counts || []).forEach((item) => { counts[item._id] = item.n; });
+  return { posts, counts };
 }
 // Activity of one user since a moment, in ONE aggregate: posts found and applied per local day (timeZone),
 // per portal, totals and the keywords of applied posts. Older posts without appliedAt use statusAt.
@@ -389,7 +440,7 @@ module.exports = {
   C, init, all, get, find, put, putMany, del, delMany, putFile, getFiles, delFiles,
   getWaAuth, setWaAuth, clearWaAuth, linkedWaUsers,
   upsertJobPosts, findJobPosts, setJobPostStatus, jobPostStats, jobPostStatsFor, jobPostsForScoring, updateJobPostScores, deleteJobPostsOf, deleteOldJobPosts, POST_STATUSES,
-  jobPostsByIds, setJobPostsStatus, jobPostCompanies, APPLIED_STATUSES,
+  jobPostsByIds, setJobPostsStatus, setJobPostsFollowUp, claimJobPosts, releaseJobPostClaims, jobPostCompanies, APPLIED_STATUSES, FOLLOW_UP_DAYS,
   addJobPostLinks, jobPostsByGroupKeys, updateJobPost, jobPostsInStatuses, jobPostActivity, jobPostReminders, usersWithOldJobPosts,
   pruneDailyUsage, ping, dropDatabaseForTests,
 };

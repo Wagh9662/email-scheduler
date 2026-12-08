@@ -52,6 +52,15 @@ const ok = (name, cond, extra = '') => { cond ? pass++ : fail++; console.log(`${
   ok('HR email from an alert saved as an "alert" contact', learned.some((c) => c.email === 'hr@acme.example' && c.source === 'alert' && c.companyKey === 'acme testing'), JSON.stringify(learned));
   ok('Gmail recruiter matched to a company by domain (acmetesting.com -> Acme Testing Pvt Ltd)', learned.some((c) => c.email === 'recruiter@acmetesting.com' && c.source === 'gmail' && c.company === 'Acme Testing Pvt Ltd'));
   ok('personal and unmatched Gmail senders are not saved', !learned.some((c) => /gmail\.com|unrelated/.test(c.email)));
+  const loose = hrContacts.matchSenders([
+    { email: 'hr@techmahindra.com', domain: 'techmahindra.com' }, { email: 'jobs@globallogic.com', domain: 'globallogic.com' },
+    { email: 'editor@latestnews.in', domain: 'latestnews.in' },
+  ], ['Tech Solutions Pvt Ltd', 'Global Services', 'Test AI']);
+  ok("Gmail sender matching is strict: short or partial names never match another company's domain", loose.length === 0, JSON.stringify(loose));
+  const strict = hrContacts.matchSenders([
+    { email: 'hr@brightfuturegroup.com', domain: 'brightfuturegroup.com' }, { email: 'talent@zetalabs.co.in', domain: 'zetalabs.co.in' },
+  ], ['Bright Future Pvt Ltd', 'Zeta Labs']);
+  ok('Gmail sender matching: whole name = domain label, or 2+ long words all in the label', strict.length === 2, JSON.stringify(strict));
   ok('suggestion prefers the alert address over the Gmail one', (hrContacts.suggest(user.id, 'ACME Testing Private Limited') || {}).email === 'hr@acme.example');
   const second = await jobfinder.check(user.id);
   ok('the 180-day recruiter search runs on the first check, not again within a day', hrDaysAsked[0] === 180 && hrDaysAsked[1] === 0, hrDaysAsked.join());
@@ -84,6 +93,23 @@ const ok = (name, cond, extra = '') => { cond ? pass++ : fail++; console.log(`${
   moreReplies.push({ messageId: '<reply-2@hr.test>', jobId: 'job-test-2', index: 0, subject: 'Re: Application', from: 'HR <hr@acme.example>', date: new Date() });
   await jobfinder.check(user.id);
   ok('a reply to an application sent from a post marks the post replied', (await db.jobPostsByIds(user.id, [target.id]))[0].status === 'replied');
+
+  // a reply never moves a post that is further along (Interview) back to Replied
+  const later = list.items[1];
+  await db.setJobPostStatus(user.id, later.id, 'interview');
+  await db.put(db.C.JOBS, { id: 'job-test-3', userId: user.id, jobPostId: later.id, subject: 'Application', to: ['hr@later.example'], cc: [], bcc: [], status: 'sent', channel: 'email', sentAt: new Date().toISOString(), done: 1 });
+  moreReplies.push({ messageId: '<reply-3@hr.test>', jobId: 'job-test-3', index: 0, subject: 'Re: Application', from: 'HR <hr@later.example>', date: new Date() });
+  const withLateReply = await jobfinder.check(user.id);
+  ok('a reply keeps an Interview post in Interview', withLateReply.replies === 1 && (await db.jobPostsByIds(user.id, [later.id]))[0].status === 'interview', JSON.stringify(withLateReply));
+
+  // Gmail-matched HR emails are not used by bulk apply (not confirmed)
+  await hrContacts.rememberMany(user.id, [{ company: 'Gmailonly Corp', email: 'hr@gmailonlycorp.com', source: 'gmail' }]);
+  const gmailPost = { id: 'abcdefabcdefabcdefabcdef', userId: user.id, portal: 'indeed', externalId: 'gm1', title: 'QA Engineer', company: 'Gmailonly Corp', location: 'Pune', url: 'https://in.indeed.com/viewjob?jk=gm1', score: 80, receivedAt: new Date().toISOString() };
+  await db.upsertJobPosts([gmailPost]);
+  const applySvc = require('../../src/services/jobfinder/apply');
+  const bulkGmail = await applySvc.applyBulk(auth.getUser(user.id), { postIds: [gmailPost.id], subjectTemplate: 'Application: {title}', bodyTemplate: 'Hello' });
+  ok('bulk apply skips posts whose HR email was only matched from Gmail', bulkGmail.created === 0 && /HR email not confirmed/.test((bulkGmail.skipped[0] || {}).reason || ''), JSON.stringify(bulkGmail));
+  ok('the Gmail-matched email is still suggested for the single Apply popup', (hrContacts.withHrEmails(user.id, [gmailPost])[0] || {}).hrEmailSource === 'gmail');
 
   await jobfinder.forgetUser(user.id);
   ok('deleting an account removes its Job finder data', !db.get(db.C.JOB_FINDER, user.id) && (await db.findJobPosts(user.id, { status: 'any' })).total === 0);

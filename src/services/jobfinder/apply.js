@@ -20,9 +20,13 @@ const flag = (value) => (value === true || value === 'true' ? 'true' : 'false');
 // HR contact ('sent') and feeds the learning counters: one call each.
 async function afterApplied(userId, pairs) {
   // A follow-up email on a job already in Replied / Interview / Offer / Rejected must not move it back to Applied.
-  const fresh = pairs.filter(({ post }) => !post.status || post.status === 'new' || post.status === 'ignored');
+  const isFresh = ({ post }) => !post.status || post.status === 'new' || post.status === 'ignored';
+  const fresh = pairs.filter(isFresh);
+  // A follow-up email was just sent: the next follow-up reminder comes 7 days from now.
+  const followedUp = pairs.filter((pair) => !isFresh(pair)).map(({ post }) => post.id);
   await Promise.all([
-    db.setJobPostsStatus(userId, fresh.map(({ post }) => post.id), 'applied'),
+    db.setJobPostsStatus(userId, fresh.map(({ post }) => post.id), 'applied', { learnedAs: 'applied' }),
+    db.setJobPostsFollowUp(userId, followedUp, new Date(Date.now() + db.FOLLOW_UP_DAYS * 86400000)),
     jobfinder.recordLearning(userId, pairs.map(({ post }) => ({ post, status: 'applied' }))),
     hrContacts.rememberMany(userId, pairs.flatMap(({ post, job }) => job.to.map((email) => ({ company: post.company, email, source: 'sent' })))),
   ]);
@@ -79,15 +83,33 @@ async function applyBulk(user, input = {}) {
   const posts = hrContacts.withHrEmails(user.id, await db.jobPostsByIds(user.id, form.ids));
   const postById = new Map(posts.map((post) => [post.id, post]));
   const skipped = [];
-  const chosen = [];
+  const candidates = [];
   for (const id of form.ids) {
     const post = postById.get(id);
     if (!post) skipped.push({ id, reason: 'Job not found.' });
     else if (['applied', 'replied', 'interview', 'offer', 'rejected'].includes(post.status)) skipped.push({ id, reason: 'Already applied – not sent again.' });
     else if (!post.hrEmail) skipped.push({ id, reason: 'No HR email known for this company.' });
-    else chosen.push(post);
+    // Found by matching a Gmail sender's domain only: not sure enough to send without the user looking at it.
+    else if (post.hrEmailSource === 'gmail') skipped.push({ id, reason: 'HR email not confirmed – open the job and use Apply by email.' });
+    else candidates.push(post);
   }
+  if (!candidates.length) return { created: 0, skipped, jobs: [], sendNow: false };
+  // Claim the posts in the database first (one conditional update), so two bulk requests at the same time can
+  // never both email the same job: only the ids this request claimed are sent.
+  const claimed = new Set(await db.claimJobPosts(user.id, candidates.map((post) => post.id)));
+  const chosen = candidates.filter((post) => claimed.has(post.id));
+  candidates.filter((post) => !claimed.has(post.id)).forEach((post) => skipped.push({ id: post.id, reason: 'Already applied – not sent again.' }));
   if (!chosen.length) return { created: 0, skipped, jobs: [], sendNow: false };
+  try {
+    return await scheduleChosen(user, input, form, chosen, skipped);
+  } catch (error) {
+    await db.releaseJobPostClaims(user.id, chosen.map((post) => post.id)).catch(() => {});
+    throw error;
+  }
+}
+
+// Creates the email jobs for the claimed posts; posts whose email could not be scheduled are released.
+async function scheduleChosen(user, input, form, chosen, skipped) {
   const isHtml = form.isHtml === 'true';
   const name = str(user.name, 100);
   const bodies = chosen.map((post, index) => {
@@ -104,8 +126,12 @@ async function applyBulk(user, input = {}) {
   const result = await jobsSvc.scheduleJobs(user, {
     bodies, documentIds: input.documentIds, extras: chosen.map((post) => ({ jobPostId: post.id })), allOrNothing: false,
   });
-  if (!result.jobs) return result;
+  if (!result.jobs) {
+    await db.releaseJobPostClaims(user.id, chosen.map((post) => post.id));
+    return result;
+  }
   for (const rejected of result.rejected) skipped.push({ id: chosen[rejected.index].id, reason: rejected.error });
+  await db.releaseJobPostClaims(user.id, result.rejected.map((rejected) => chosen[rejected.index].id));
   if (!result.jobs.length) {
     const first = result.rejected[0];
     return { status: first.status, field: first.field, error: first.error, skipped };

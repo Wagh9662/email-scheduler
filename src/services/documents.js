@@ -27,10 +27,21 @@ const allFileIds = () => new Set(db.all(db.C.DOCUMENTS).map((doc) => doc.fileId)
 
 const isAllowedName = (name) => Object.prototype.hasOwnProperty.call(TYPES, path.extname(String(name || '')).toLowerCase());
 
+const MAX_NAME = 120;
+// The name a document is saved under (check and save use the same one): at most MAX_NAME characters; a long
+// name is shortened before its extension, so ".pdf" is never cut off.
+function documentName(originalName) {
+  const name = str(originalName, 1000).trim();
+  if (name.length <= MAX_NAME) return name;
+  const extension = path.extname(name);
+  if (!extension || extension.length > 10) return name.slice(0, MAX_NAME);
+  return name.slice(0, MAX_NAME - extension.length).trim() + extension;
+}
+
 // Checks an uploaded file (multer memory file). Returns an error object or null.
 function checkUpload(userId, file) {
   if (!file) return err('document', 'Choose a PDF, DOC or DOCX file (max 5 MB).');
-  const name = str(file.originalname, 200).trim();
+  const name = documentName(file.originalname);
   const type = TYPES[path.extname(name).toLowerCase()];
   if (!name || /[\\/\0\r\n]/.test(name) || !type) return err('document', 'Only PDF, DOC or DOCX files can be saved.');
   if (!file.size) return err('document', 'The file is empty.');
@@ -42,7 +53,7 @@ function checkUpload(userId, file) {
 
 // Saves an uploaded file as a document of the user (after checkUpload).
 async function save(userId, file) {
-  const name = str(file.originalname, 120).trim();
+  const name = documentName(file.originalname);
   const doc = {
     id: crypto.randomUUID(), userId, name, contentType: TYPES[path.extname(name).toLowerCase()].contentType,
     size: file.size, fileId: crypto.randomUUID(), createdAt: new Date().toISOString(),
@@ -107,6 +118,6 @@ async function filesFor(userId, value) {
 }
 
 module.exports = {
-  MAX_DOCUMENTS, MAX_DOCUMENT_BYTES, MAX_PER_MESSAGE, isAllowedName,
+  MAX_DOCUMENTS, MAX_DOCUMENT_BYTES, MAX_PER_MESSAGE, isAllowedName, documentName,
   documentsOf, publicDocument, bytesOf, allFileIds, checkUpload, save, remove, forgetUser, parseIds, ownedDocuments, filesFor,
 };

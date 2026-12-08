@@ -74,11 +74,13 @@ function withHrEmails(userId, posts) {
 }
 
 // Matches Gmail senders ({ email, name, domain }) to company names by the domain's main label:
-// acmetesting.com <-> "Acme Testing Pvt Ltd". Personal mail domains are skipped. Returns [{ company, email }].
+// acmetesting.com <-> "Acme Testing Pvt Ltd". Strict on purpose: the whole name (without spaces) must BE the
+// label, or the name has at least 2 significant words (4+ letters) that all appear in the label. So "Tech
+// Solutions" never matches techmahindra.com. Personal mail domains are skipped. Returns [{ company, email }].
 function matchSenders(senders, companies) {
   const keyed = [...new Set(companies || [])].map((company) => {
     const key = companyKey(company);
-    return { company, compact: key.replace(/ /g, ''), words: key.split(' ').filter((word) => word.length >= 3) };
+    return { company, compact: key.replace(/ /g, ''), words: key.split(' ').filter((word) => word.length >= 4) };
   }).filter((item) => item.compact.length >= 3);
   const matches = [];
   for (const sender of senders || []) {
@@ -87,8 +89,7 @@ function matchSenders(senders, companies) {
     const label = companyLabelOf(domain);
     if (label.length < 3) continue;
     const hit = keyed.find((item) => label === item.compact
-      || (item.compact.length >= 4 && label.startsWith(item.compact))
-      || (item.words.length > 0 && item.words.every((word) => label.includes(word))));
+      || (item.words.length >= 2 && item.words.every((word) => label.includes(word))));
     if (hit) matches.push({ company: hit.company, email: sender.email });
   }
   return matches;

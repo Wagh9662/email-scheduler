@@ -26,8 +26,10 @@ function isUsableHrEmail(email) {
   return !AUTOMATIC_LOCAL.test(local) && !isPortalDomain(domain);
 }
 
+// Longest text searched for addresses (one job card): longer input could make the pattern slow.
+const MAX_TEXT_FOR_EMAILS = 5000;
 // Every usable address in a piece of text, lower-cased, in order of appearance.
-const emailsInText = (text) => [...new Set((String(text || '').match(EMAIL_IN_TEXT) || []).map((email) => email.toLowerCase()))].filter(isUsableHrEmail);
+const emailsInText = (text) => [...new Set((String(text || '').slice(0, MAX_TEXT_FOR_EMAILS).match(EMAIL_IN_TEXT) || []).map((email) => email.toLowerCase()))].filter(isUsableHrEmail);
 
 // The label that names the organisation in a domain: careers.acmetesting.co.in -> "acmetesting".
 function companyLabelOf(domain) {

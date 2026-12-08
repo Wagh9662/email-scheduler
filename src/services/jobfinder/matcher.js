@@ -29,7 +29,9 @@ function keywordsFromResume(text) {
 
 // Words that often mean a fake or paid "job". Jobs are flagged, not hidden.
 const SCAM_PATTERNS = [
-  /registration (fee|charges?)/i, /security deposit/i, /\bpay(ment)? (to|before) (join|apply)/i, /\binvest(ment)?\b/i,
+  /registration (fee|charges?)/i, /security deposit/i, /\bpay(ment)? (to|before) (join|apply)/i,
+  // Money asked from the applicant, not job titles like "Investment Banking Analyst".
+  /\binvest(ment)?\s+(is\s+)?(required|needed|of)\b/i, /\binvest\s*(₹|rs\b|inr\b|\d)/i, /\b(pay|refundable|small)\s+(a\s+)?deposit\b/i, /\bdeposit\s+(required|of|₹|rs\b)/i,
   /earn (daily|upto|up to|₹|rs)/i, /work from home.*(earn|daily|per day)/i, /\b(whatsapp|telegram)\b/i, /typing (job|work)/i,
   /data entry.*(home|part time)/i, /no interview/i, /100% (job|placement)/i, /per day/i,
 ];
@@ -50,7 +52,7 @@ const LAKHS = /(lpa|\blacs?\b|\blakhs?\b|\d\s*l\b)/;
 
 // Raise this whenever scoring or salary/seniority reading changes: saved posts with an older version are
 // rescored once at the next server start (see jobfinder upgradeOldPosts).
-const SCORE_VERSION = 2;
+const SCORE_VERSION = 3; // 3: group key has the city; narrower "invest" scam words
 const MONTHLY_LOOKS_YEARLY = 200000; // rupees: a "monthly" amount this big is really a yearly one
 
 // Salary text -> { min, max } in lakhs per annum, or null when it cannot be read.

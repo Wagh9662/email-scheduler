@@ -54,6 +54,37 @@ const MB = 1024 * 1024;
   ok('orphaned unfinished job removed at start-up', !db.get(db.C.JOBS, 'orphan-1'));
   ok("interrupted 'sending' job of a real user is queued again", db.get(db.C.JOBS, 'quota-3').status === 'pending');
 
+  // ---------- a mail that went out is never sent again when counting the quota fails ----------
+  const mailer = require('../../src/services/mailer');
+  const sentTo = [];
+  mailer.contextFor = async () => ({
+    kind: 'custom', quotaKey: `u:${user.id}`, limit: 100, from: () => 'Quota User <quota.user@example.com>',
+    transport: { sendMail: async (message) => { sentTo.push(message.to); return { messageId: '<test@x>' }; } },
+  });
+  mailer.remaining = () => 100;
+  mailer.addUsed = async () => { throw new Error('daily_usage write failed'); };
+  // The start-up re-queued quota-3 (due tomorrow); the jobs below are due now.
+  await db.put(db.C.JOBS, { ...job('send-once', 'pending', []), sendAt: new Date().toISOString() });
+  const finished = async (id) => {
+    for (let i = 0; i < 40; i += 1) {
+      const current = db.get(db.C.JOBS, id);
+      if (current && ['sent', 'failed'].includes(current.status) && !scheduler.isRunning(current)) return current;
+      await new Promise((resolve) => setTimeout(resolve, 100));
+    }
+    return db.get(db.C.JOBS, id);
+  };
+  scheduler.tick();
+  const once = await finished('send-once');
+  await new Promise((resolve) => setTimeout(resolve, 500));
+  scheduler.tick();
+  await new Promise((resolve) => setTimeout(resolve, 300));
+  ok('quota counter failure after a send: job stays sent, mail sent once', once.status === 'sent' && db.get(db.C.JOBS, 'send-once').status === 'sent' && sentTo.length === 1, `${once.status} sent ${sentTo.length}x`);
+  await db.put(db.C.JOBS, { ...job('send-each-once', 'pending', []), to: ['a1@b.co', 'a2@b.co'], separate: true, sendAt: new Date().toISOString() });
+  sentTo.length = 0;
+  scheduler.tick();
+  const each = await finished('send-each-once');
+  ok('quota counter failure in a one-by-one send: every recipient once, none marked failed', each.status === 'sent' && each.done === 2 && (each.failedList || []).length === 0 && sentTo.join() === 'a1@b.co,a2@b.co', `${each.status} ${sentTo.join()}`);
+
   console.log(`\n${pass} passed, ${fail} failed`);
   process.exit(fail ? 1 : 0);
 })().catch((error) => { console.error(error); console.log('\n0 passed, 1 failed'); process.exit(1); });

@@ -11,7 +11,7 @@ const hrContacts = require('../hrContacts');
 const documents = require('../documents');
 const { parseAlert } = require('./parsers');
 const { scoreJob, SCORE_VERSION } = require('./matcher');
-const { addToLearning } = require('./learning');
+const { addToLearning, learnKindFor } = require('./learning');
 const { str } = require('../../lib/validate');
 const { companyKey } = require('../../lib/hrEmail');
 const { addDays, dayStart, lastDayKeys, localTime } = require('../../lib/dates');
@@ -31,7 +31,7 @@ const checking = new Set();
 const DEFAULTS = {
   enabled: false, gmail: '', passEnc: '', keywords: [], cities: [], exclude: [], experienceYears: null, remoteOk: true,
   reportTime: '09:00', reportVia: 'whatsapp', lastCheckAt: null, lastError: null, lastReportDay: null, processedIds: [], resumeName: '',
-  instantAlert: false, instantThreshold: 85, lastSeenAt: null, lastReminderDay: null, learning: null,
+  instantAlert: false, instantThreshold: 85, lastSeenAt: null, lastReminderDay: null, learning: null, lastOkAt: null,
 };
 const settingsOf = (uid) => ({ ...DEFAULTS, ...(db.get(db.C.JOB_FINDER, uid) || {}), id: uid, userId: uid });
 
@@ -75,8 +75,15 @@ const accountOf = (s) => ({ email: s.gmail, password: auth.decrypt(s.passEnc) })
 
 // Stable id per user + portal + job, so the same job is stored once.
 const postId = (uid, portal, externalId) => crypto.createHash('sha1').update(`${uid}|${portal}|${externalId}`).digest('hex').slice(0, 24);
-// The same job on two portals has the same normalized title + company: one card, the others in alsoOn.
-const groupKeyOf = (job) => `${String(job.title || '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim()}|${companyKey(job.company)}`;
+// The city of a job: the first part of its location, normalized ("Mumbai, Maharashtra" -> "mumbai").
+const cityOf = (location) => String(location || '').split(/[,/|(]/)[0].toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+// The same job on two portals has the same normalized title + company + city: one card, the others in alsoOn.
+// No company name = no group (null): such posts are never merged.
+const groupKeyOf = (job) => {
+  const company = companyKey(job.company);
+  if (!company) return null;
+  return `${String(job.title || '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim()}|${company}|${cityOf(job.location)}`;
+};
 // Everything scoring adds to a post.
 const scoreFields = (job, profile) => {
   const r = scoreJob(job, profile);
@@ -94,14 +101,17 @@ function toPosts(uid, alerts, profile) {
       const id = postId(uid, job.portal, job.externalId);
       if (byId.has(id)) continue;
       const key = groupKeyOf(job);
-      const first = byGroup.get(key);
-      if (first) {
-        if (first.portal !== job.portal && !first.alsoOn.some((link) => link.portal === job.portal)) first.alsoOn.push({ portal: job.portal, url: job.url });
-        continue;
+      const first = key ? byGroup.get(key) : null;
+      // Another portal's copy of the same job becomes a link. A second listing on the SAME portal (other id)
+      // is a different post and is kept.
+      if (first && first.portal !== job.portal) {
+        const samePortal = first.alsoOn.find((link) => link.portal === job.portal);
+        if (!samePortal) { first.alsoOn.push({ portal: job.portal, url: job.url }); continue; }
+        if (samePortal.url === job.url) continue;
       }
       const post = { id, userId: uid, ...job, alsoOn: [], ...scoreFields(job, profile) };
       byId.set(id, post);
-      byGroup.set(key, post);
+      if (key && !first) byGroup.set(key, post);
     }
   }
   return [...byId.values()];
@@ -110,15 +120,19 @@ function toPosts(uid, alerts, profile) {
 // Posts whose job is already saved from another portal are not added again: their link is appended to the
 // saved post's alsoOn instead (one read, one bulk write). Returns the posts still to save.
 async function mergeWithSaved(uid, posts) {
-  const saved = await db.jobPostsByGroupKeys(uid, [...new Set(posts.map((post) => post.groupKey))]);
+  const saved = await db.jobPostsByGroupKeys(uid, [...new Set(posts.map((post) => post.groupKey).filter(Boolean))]);
   const savedByGroup = new Map();
   saved.forEach((doc) => savedByGroup.set(doc.groupKey, [...(savedByGroup.get(doc.groupKey) || []), doc]));
   const toSave = [];
   const links = [];
   for (const post of posts) {
-    const owners = savedByGroup.get(post.groupKey) || [];
+    const owners = post.groupKey ? savedByGroup.get(post.groupKey) || [] : [];
     if (!owners.length || owners.some((owner) => owner.id === post.id)) { toSave.push(post); continue; }
-    const owner = owners[0];
+    // Only a saved post from ANOTHER portal can take this one as a link, and only when it does not already link
+    // a different listing of this portal (that would be a second, separate job).
+    const owner = owners.find((candidate) => candidate.portal !== post.portal
+      && !(candidate.alsoOn || []).some((link) => link.portal === post.portal && link.url !== post.url));
+    if (!owner) { toSave.push(post); continue; }
     const known = new Set([owner.portal, ...(owner.alsoOn || []).map((link) => link.portal)]);
     const extra = [{ portal: post.portal, url: post.url }, ...post.alsoOn].filter((link) => !known.has(link.portal));
     if (extra.length) links.push({ id: owner.id, alsoOn: extra });
@@ -142,6 +156,7 @@ async function sendInstantAlert(uid, settings, newPosts) {
 }
 
 // ---------- replies to applications sent from this app ----------
+const REPLY_MOVES_FROM = ['new', 'applied', 'ignored'];
 async function recordReplies(uid, replies) {
   const changed = [];
   const fresh = [];
@@ -155,9 +170,10 @@ async function recordReplies(uid, replies) {
     fresh.push({ job, reply });
   }
   await db.putMany(db.C.JOBS, changed);
-  // Applications sent from a Job finder post: the post becomes 'replied' (one call for all).
+  // Applications sent from a Job finder post: the post becomes 'replied' (one call for all), but only from an
+  // earlier stage — a post already in Replied / Interview / Offer / Rejected keeps its stage.
   const postIds = [...new Set(fresh.map(({ job }) => job.jobPostId).filter(Boolean))];
-  if (postIds.length) await db.setJobPostsStatus(uid, postIds, 'replied');
+  if (postIds.length) await db.setJobPostsStatus(uid, postIds, 'replied', { onlyFrom: REPLY_MOVES_FROM });
   return fresh;
 }
 
@@ -191,6 +207,15 @@ async function learnHrContacts(uid, posts, hrSenders) {
 }
 
 // ---------- one check for one user ----------
+const MAX_SCAN_DAYS = 14;
+// How many days of Gmail to read: 7 the first time, else back to the last SUCCESSFUL check (lastOkAt, not
+// lastCheckAt which failed checks also set) plus a day, at least 2 and at most 14, so no alert is missed.
+function scanDaysFor(settings) {
+  const since = Date.parse(settings.lastOkAt || '');
+  if (!Number.isFinite(since)) return settings.lastCheckAt && !settings.lastError ? 2 : 7;
+  return Math.min(MAX_SCAN_DAYS, Math.max(2, Math.ceil((Date.now() - since) / 86400000) + 1));
+}
+
 async function check(uid) {
   if (checking.has(uid)) return { busy: true };
   const settings = settingsOf(uid);
@@ -199,7 +224,7 @@ async function check(uid) {
   try {
     const skipIds = new Set(settings.processedIds);
     const hrDue = !settings.hrScanAt || Date.now() - Date.parse(settings.hrScanAt) >= HR_SCAN_EVERY_MS;
-    const { alerts, replies, hrSenders = [] } = await mailbox.scan(accountOf(settings), { days: settings.lastCheckAt ? 2 : 7, skipIds, hrDays: hrDue ? HR_SCAN_DAYS : 0 });
+    const { alerts, replies, hrSenders = [] } = await mailbox.scan(accountOf(settings), { days: scanDaysFor(settings), skipIds, hrDays: hrDue ? HR_SCAN_DAYS : 0 });
     const posts = toPosts(uid, alerts, profileOf(settings));
     const addedIds = new Set(await db.upsertJobPosts(await mergeWithSaved(uid, posts)));
     const added = addedIds.size;
@@ -208,6 +233,7 @@ async function check(uid) {
     const fresh = settingsOf(uid); // re-read: the user may have saved settings meanwhile
     fresh.processedIds = [...alerts.map((a) => a.messageId).filter(Boolean), ...fresh.processedIds].slice(0, KEEP_PROCESSED_IDS);
     fresh.lastCheckAt = new Date().toISOString();
+    fresh.lastOkAt = fresh.lastCheckAt;
     fresh.lastError = null;
     if (hrDue) fresh.hrScanAt = fresh.lastCheckAt;
     await db.put(db.C.JOB_FINDER, fresh);
@@ -257,18 +283,21 @@ async function recordLearning(uid, changes) {
   if (learning) await db.put(db.C.JOB_FINDER, { ...settingsOf(uid), learning });
 }
 
+// Stages the Tracker owns: bulk actions from the job list never change them (the Tracker moves them one by one).
+const TRACKED_STATUSES = ['replied', 'interview', 'offer', 'rejected'];
+
 // Sets one status on many of the user's posts: one read (for learning), one updateMany. Returns how many matched.
 async function setPostsStatus(uid, ids, status) {
-  const before = await db.jobPostsByIds(uid, ids);
+  const before = (await db.jobPostsByIds(uid, ids)).filter((post) => !TRACKED_STATUSES.includes(post.status));
   if (!before.length) return 0;
-  const updated = await db.setJobPostsStatus(uid, before.map((post) => post.id), status);
+  const updated = await db.setJobPostsStatus(uid, before.map((post) => post.id), status, { learnedAs: learnKindFor(status) });
   await recordLearning(uid, before.map((post) => ({ post, status })));
   return updated;
 }
 
 // Changes one post: { status?, notes?, interviewAt?, followUpAt? }. Returns the updated post or null.
 async function updatePost(uid, id, changes) {
-  const result = await db.updateJobPost(uid, id, changes);
+  const result = await db.updateJobPost(uid, id, changes.status ? { ...changes, learnedAs: learnKindFor(changes.status) } : changes);
   if (!result) return null;
   if (changes.status) await recordLearning(uid, [{ post: result.before, status: changes.status }]);
   return result.after;
@@ -276,13 +305,14 @@ async function updatePost(uid, id, changes) {
 
 // ---------- reading posts ----------
 // The shape the app gets: internal fields removed, tracker fields always present, isNew against lastSeenAt
-// (everything is new before the first visit), hrEmail suggested from saved contacts (in memory).
+// (everything is new before the first visit; compared with createdAt = when the app saved the post, so jobs
+// saved after the visit are new even when their alert email is older), hrEmail suggested from saved contacts.
 function publicPosts(uid, posts, lastSeenAt) {
-  return hrContacts.withHrEmails(uid, posts.map(({ userId, dupKey, groupKey, ...post }) => ({
+  return hrContacts.withHrEmails(uid, posts.map(({ userId, dupKey, groupKey, learnedAs, claimedAt, claimToken, ...post }) => ({
     ...post,
     salaryLpa: post.salaryLpa || null, seniority: post.seniority || null, alsoOn: post.alsoOn || [], notes: post.notes || '',
     interviewAt: post.interviewAt || null, followUpAt: post.followUpAt || null, statusAt: post.statusAt || null,
-    isNew: !lastSeenAt || String(post.receivedAt || '') > lastSeenAt,
+    isNew: !lastSeenAt || String(post.createdAt || post.receivedAt || '') > lastSeenAt,
   })));
 }
 const publicPost = (uid, post) => publicPosts(uid, [post], settingsOf(uid).lastSeenAt)[0];
@@ -314,17 +344,12 @@ async function markSeen(uid) {
 
 const TRACKER_COLUMNS = ['applied', 'replied', 'interview', 'offer', 'rejected'];
 const TRACKER_MAX = 50;
-// Application tracker board: one query, grouped in memory, newest status change first, max 50 per column.
+// Application tracker board: one aggregate (max 50 per column, only the fields the board needs, full counts),
+// newest status change first.
 async function tracker(uid) {
-  const posts = await db.jobPostsInStatuses(uid, TRACKER_COLUMNS);
-  const counts = Object.fromEntries(TRACKER_COLUMNS.map((status) => [status, 0]));
-  const shown = [];
-  for (const post of posts) {
-    counts[post.status] += 1;
-    if (counts[post.status] <= TRACKER_MAX) shown.push(post);
-  }
+  const { posts, counts } = await db.jobPostsInStatuses(uid, TRACKER_COLUMNS, TRACKER_MAX);
   const columns = Object.fromEntries(TRACKER_COLUMNS.map((status) => [status, []]));
-  publicPosts(uid, shown, settingsOf(uid).lastSeenAt).forEach((post) => columns[post.status].push(post));
+  publicPosts(uid, posts, settingsOf(uid).lastSeenAt).forEach((post) => columns[post.status].push(post));
   return { columns, counts };
 }
 
@@ -383,6 +408,7 @@ async function sendDueReports() {
 }
 
 // ---------- daily reminders: interviews tomorrow, follow-ups due today ----------
+const FOLLOW_UP_REMIND_AGAIN_DAYS = 3;
 function reminderText(interviews, followUps) {
   const lines = ['⏰ Job reminders for today'];
   if (interviews.length) {
@@ -412,15 +438,26 @@ async function sendDueReminders() {
   const byUser = new Map();
   rows.forEach((post) => byUser.set(post.userId, [...(byUser.get(post.userId) || []), post]));
   let sent = 0;
+  const marks = [];
+  const remindedFollowUps = [];
   for (const settings of due) {
     const posts = byUser.get(settings.userId) || [];
     const interviews = posts.filter((post) => isTomorrow(post.interviewAt) && !['rejected', 'ignored'].includes(post.status));
     const followUps = posts.filter((post) => post.status === 'applied' && post.followUpAt && !interviews.includes(post));
-    if (!interviews.length && !followUps.length) continue;
+    if (!interviews.length && !followUps.length) { marks.push({ ...settingsOf(settings.userId), lastReminderDay: day }); continue; }
     const ok = await notify(settings.userId, settings.reportVia, reminderText(interviews, followUps), 'Job reminders for today').catch(() => false);
-    if (ok) sent += 1;
+    if (ok) {
+      sent += 1;
+      marks.push({ ...settingsOf(settings.userId), lastReminderDay: day });
+      remindedFollowUps.push(...followUps.map((post) => post.id));
+    } else {
+      // Not marked as done today: tried again at the next loop.
+      marks.push({ ...settingsOf(settings.userId), lastError: `Job reminders not sent: ${settings.reportVia === 'whatsapp' ? 'WhatsApp is not connected' : 'email is not set up'}.` });
+    }
   }
-  await db.putMany(db.C.JOB_FINDER, due.map((s) => ({ ...settingsOf(s.userId), lastReminderDay: day })));
+  // A follow-up that was reminded comes back in FOLLOW_UP_REMIND_AGAIN_DAYS days, not every day (one call).
+  await db.setJobPostsFollowUp(null, remindedFollowUps, new Date(Date.now() + FOLLOW_UP_REMIND_AGAIN_DAYS * 86400000));
+  await db.putMany(db.C.JOB_FINDER, marks);
   return sent;
 }
 
@@ -454,4 +491,5 @@ async function forgetUser(uid) {
 module.exports = {
   start, check, rescore, settingsOf, publicSettings, cleanSettings, forgetUser, testAccount: mailbox.testAccount, accountOf,
   setPostsStatus, updatePost, recordLearning, listPosts, publicPost, markSeen, tracker, stats, sendDueReminders, upgradeOldPosts, TRACKER_COLUMNS,
+  groupKeyOf, toPosts, mergeWithSaved, // grouping, exported for the tests
 };

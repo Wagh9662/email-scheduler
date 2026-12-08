@@ -96,6 +96,8 @@ const limits = {
   smtpTest: rateLimit({ windowMs: 10 * 60000, max: 8, key: byUser, message: 'Too many test attempts. Try again in a few minutes.' }),
   waLink: rateLimit({ windowMs: 10 * 60000, max: 10, key: byUser, message: 'Too many WhatsApp link attempts. Try again later.' }),
   documentUpload: rateLimit({ windowMs: 10 * 60000, max: 20, key: byUser, message: 'Too many uploads. Try again in a few minutes.' }),
+  // Saving Job finder settings can rescore every saved post: a few saves a minute are plenty.
+  jobFinderSettings: rateLimit({ windowMs: 60000, max: 10, key: byUser, message: 'Too many saves in a minute. Wait a moment and try again.' }),
 };
 
 // Uploads are held in memory while they are saved, so the total size being processed at once is capped
