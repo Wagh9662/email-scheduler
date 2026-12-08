@@ -14,7 +14,7 @@
 
   // ---------- tabs ----------
   function showTab(tab) {
-    $$('[data-jf-tab]').forEach((b) => b.classList.toggle('active', b.dataset.jfTab === tab));
+    $$('[data-jf-tab]').forEach((b) => { b.classList.toggle('active', b.dataset.jfTab === tab); b.setAttribute('aria-selected', String(b.dataset.jfTab === tab)); });
     $('#jfJobsPane').classList.toggle('hidden', tab !== 'jobs');
     setupForm.classList.toggle('hidden', tab !== 'setup');
   }
@@ -31,10 +31,18 @@
     }
     fillSetup();
     renderStatus();
-    if (!settings.gmail || !settings.keywords.length) { showTab('setup'); return; }
+    if (!settings.gmail || !(settings.keywords || []).length) { showTab('setup'); return; }
     loadPosts();
   }
   $('#jobFinderBtn').addEventListener('click', open);
+  // Signed out: forget the previous account's settings and jobs.
+  document.addEventListener('es:logout', () => {
+    settings = null;
+    listRequest += 1;
+    $('#jfList').innerHTML = '';
+    $('#jfStatus').innerHTML = '';
+    $('#jobFinderDot').classList.add('hidden');
+  });
 
   // ---------- status line ----------
   function renderStatus() {
@@ -51,6 +59,7 @@
 
   // ---------- job list ----------
   const PORTAL_LABEL = { naukri: 'Naukri', linkedin: 'LinkedIn', indeed: 'Indeed', foundit: 'Foundit' };
+  const safeUrl = (url) => (/^https?:\/\//i.test(String(url || '')) ? url : '#');
   const scoreClass = (score) => (score >= 70 ? 'high' : score >= 40 ? 'mid' : 'low');
 
   async function loadPosts() {
@@ -74,15 +83,16 @@
     $('#jfPrev').disabled = data.page <= 1;
     $('#jfNext').disabled = data.page >= data.pages;
     if (!data.items.length) {
-      const first = !settings.lastCheckAt;
+      // counts cover all of the user's jobs (no filters): any job at all means the filters hide them.
+      const first = !settings.lastCheckAt && !Object.values(c).some(Boolean);
       $('#jfList').innerHTML = `<div class="empty">${icon('briefcase')}${first ? 'No jobs yet. Press <b>Check now</b> to read your job alerts.' : 'No jobs match these filters.'}</div>`;
       return;
     }
     $('#jfList').innerHTML = data.items.map((job) => `
-      <article class="jf-job ${job.status}" data-id="${esc(job.id)}">
+      <article class="jf-job ${esc(job.status)}" data-id="${esc(job.id)}">
         <div class="jf-score ${scoreClass(job.score)}" data-tip="${esc((job.reasons || []).join(' · ') || 'No keyword in the title')}"><b>${Number(job.score) || 0}</b><span>%</span></div>
         <div class="jf-main">
-          <a class="jf-title" href="${esc(job.url)}" target="_blank" rel="noopener" data-open="${esc(job.id)}">${esc(job.title)}</a>
+          <a class="jf-title" href="${esc(safeUrl(job.url))}" target="_blank" rel="noopener" data-open="${esc(job.id)}">${esc(job.title)}</a>
           <div class="jf-meta">${esc(job.company || '')}${job.location ? ` · ${esc(job.location)}` : ''}${job.experience ? ` · ${esc(job.experience)}` : ''}</div>
           <div class="jf-tags">
             <span class="tag portal">${esc(PORTAL_LABEL[job.portal] || job.portal)}</span>
@@ -95,7 +105,7 @@
           ${job.scam ? `<div class="jf-scam">${icon('alert')}${esc(job.scam)}</div>` : ''}
         </div>
         <div class="jf-actions">
-          <a class="btn primary sm" href="${esc(job.url)}" target="_blank" rel="noopener" data-open="${esc(job.id)}">${icon('external')}Open &amp; apply</a>
+          <a class="btn primary sm" href="${esc(safeUrl(job.url))}" target="_blank" rel="noopener" data-open="${esc(job.id)}">${icon('external')}Open &amp; apply</a>
           ${job.status === 'applied' || job.status === 'replied'
     ? `<button type="button" class="btn ghost sm" data-status="new">Undo applied</button>`
     : `<button type="button" class="btn ghost sm" data-status="applied">${icon('check')}Mark applied</button>`}
@@ -191,9 +201,24 @@
     experienceYears: $('#jfYears').value, reportTime: $('#jfReportTime').value, reportVia: $('#jfReportVia').value, remoteOk: $('#jfRemote').checked,
   });
   const FIELD_OF = [[/gmail address/i, 'jfGmail'], [/app password|16 letters|gmail login/i, 'jfPassword'], [/keyword/i, 'jfKeywords'], [/experience/i, 'jfYears']];
-  function showSetupError(message) {
+  // Gmail address + App Password both needed: mark exactly the box(es) that are empty.
+  function markMissingLogin() {
+    const missing = [];
+    if (!$('#jfGmail').value.trim()) missing.push(['jfGmail', 'Enter your Gmail address.']);
+    // The saved App Password only belongs to the saved Gmail address (the server drops it when the address changes).
+    const gmail = $('#jfGmail').value.trim().toLowerCase();
+    const savedPasswordUsable = settings && settings.hasPassword && gmail === String(settings.gmail || '').toLowerCase();
+    if (!$('#jfPassword').value.trim() && !savedPasswordUsable) {
+      missing.push(['jfPassword', settings && settings.hasPassword && gmail ? 'Enter the App Password for this Gmail address.' : 'Enter your 16-letter Gmail App Password.']);
+    }
+    missing.forEach(([field, text]) => setFieldError(field, text));
+    if (missing.length) $(`#${missing[0][0]}`).focus();
+    return missing.length > 0;
+  }
+  function showSetupError(message, box = $('#jfSetupMsg')) {
+    if (/gmail address and app password/i.test(message) && markMissingLogin()) { showFormMessage(box, ''); return; }
     const field = (FIELD_OF.find(([re]) => re.test(message)) || [])[1];
-    if (field) { setFieldError(field, message); showFormMessage($('#jfSetupMsg'), ''); } else showFormMessage($('#jfSetupMsg'), message);
+    if (field) { setFieldError(field, message); showFormMessage(box, ''); } else showFormMessage(box, message);
   }
 
   setupForm.addEventListener('submit', async (e) => {
@@ -218,13 +243,17 @@
   $('#jfTest').addEventListener('click', async (e) => {
     const button = e.currentTarget;
     clearFieldErrors(setupForm);
-    showFormMessage($('#jfSetupMsg'), 'Connecting to Gmail…', 'ok');
+    const testMsg = $('#jfTestMsg');
+    showFormMessage($('#jfSetupMsg'), '');
+    showFormMessage(testMsg, '');
+    if (markMissingLogin()) return;
+    showFormMessage(testMsg, 'Connecting to Gmail…', 'info');
     button.disabled = true;
     try {
       const r = await ES().api('/api/jobfinder/test', jsonRequest('POST', formValues()));
-      showFormMessage($('#jfSetupMsg'), r.message, 'ok');
+      showFormMessage(testMsg, r.message, 'ok');
     } catch (err) {
-      showSetupError(err.message);
+      showSetupError(err.message, testMsg);
     } finally {
       button.disabled = false;
     }
@@ -236,6 +265,7 @@
     const form = new FormData();
     form.append('resume', file);
     $('#jfResumeName').textContent = 'Reading your resume…';
+    $('#jfResumeName').style.color = ''; // an earlier error turned it red
     try {
       const r = await ES().api('/api/jobfinder/resume', { method: 'POST', body: form });
       const current = $('#jfKeywords').value.split(',').map((k) => k.trim().toLowerCase()).filter(Boolean);
@@ -244,6 +274,7 @@
       $('#jfResumeName').textContent = r.found ? `${r.name}: added ${r.found} skills – check the list and press Save.` : `${r.name}: no known skills found – type your roles and skills.`;
     } catch (err) {
       $('#jfResumeName').textContent = err.message;
+      $('#jfResumeName').style.color = 'var(--err)';
     } finally {
       e.target.value = '';
     }

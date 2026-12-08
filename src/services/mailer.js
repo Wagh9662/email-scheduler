@@ -5,6 +5,7 @@ const config = require('../config');
 const db = require('../db');
 const auth = require('../auth');
 const { resolvePublicHost } = require('../lib/netguard');
+const { todayKey } = require('../lib/dates');
 const { isValidEmail, cleanName, hasUnsafeHeaderChars } = require('../lib/validate');
 
 const TIMEOUTS = { connectionTimeout: 15000, greetingTimeout: 15000, socketTimeout: 60000 };
@@ -18,6 +19,14 @@ function parseAddress(s) {
 const SHARED_FROM = parseAddress(config.MAIL_FROM);
 const SHARED_SENDERS = [SHARED_FROM.email, ...config.MAIL_SENDERS].filter((e, i, a) => e && a.indexOf(e) === i);
 const sharedTransport = nodemailer.createTransport({ ...config.SMTP, auth: { user: config.SMTP.user, pass: config.SMTP.pass }, ...TIMEOUTS });
+
+// Mail from the app itself (password reset links). Always goes through the shared account, whatever the
+// user's own settings are, because the user may be locked out of the account they would configure.
+// It is not counted in the shared daily quota: it is rare, rate-limited, and must work when the quota is used up.
+function sendSystemMail({ to, subject, text, html }) {
+  const from = SHARED_FROM.name ? { name: SHARED_FROM.name, address: SHARED_FROM.email } : SHARED_FROM.email;
+  return sharedTransport.sendMail({ from, to, subject, text, html });
+}
 
 // ---------- settings ----------
 function settingsOf(uid) {
@@ -138,13 +147,6 @@ function forgetTransport(uid) {
 }
 
 // ---------- daily counters ----------
-function todayKey() {
-  try {
-    return new Intl.DateTimeFormat('en-CA', { timeZone: config.APP_TZ, year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
-  } catch {
-    return new Date().toISOString().slice(0, 10);
-  }
-}
 const statId = (key) => `${key}:${todayKey()}`;
 const usedToday = (key) => (db.get(db.C.DAILY_USAGE, statId(key)) || { count: 0 }).count;
 async function addUsed(key, n) {
@@ -221,5 +223,5 @@ async function verifyFor(user) {
 
 module.exports = {
   settingsOf, publicSettings, cleanSmtpInput, testSmtp, explainSmtpError, forgetTransport, canUseShared,
-  contextFor, remaining, addUsed, usageFor, sendersFor, verifyFor, summariesFor, SHARED_SENDERS,
+  contextFor, remaining, addUsed, usageFor, sendersFor, verifyFor, summariesFor, SHARED_SENDERS, sendSystemMail,
 };

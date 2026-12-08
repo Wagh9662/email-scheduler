@@ -5,6 +5,10 @@ const pdfParse = require('pdf-parse/lib/pdf-parse.js'); // the package's main fi
 const db = require('../db');
 const jobfinder = require('../services/jobfinder');
 const { keywordsFromResume } = require('../services/jobfinder/matcher');
+const applySvc = require('../services/jobfinder/apply');
+const hrContacts = require('../services/hrContacts');
+const jobsSvc = require('../services/jobs');
+const scheduler = require('../services/scheduler');
 const { limits } = require('../middleware/security');
 const { str } = require('../lib/validate');
 
@@ -83,7 +87,9 @@ router.get('/posts', async (req, res, next) => {
       portal: /^[a-z0-9-]{2,30}$/.test(q.portal || '') ? q.portal : '',
       page: q.page, pageSize: q.pageSize,
     });
-    res.json({ ...result, items: result.items.map(({ userId, dupKey, ...post }) => post) });
+    // hrEmail: from the alert itself, else the best saved HR contact (in memory, one pass for the page).
+    const items = hrContacts.withHrEmails(req.user.id, result.items.map(({ userId, dupKey, ...post }) => post));
+    res.json({ ...result, items });
   } catch (error) {
     next(error);
   }
@@ -98,6 +104,30 @@ router.patch('/posts/:id', async (req, res, next) => {
     const post = await db.setJobPostStatus(req.user.id, id, status); // only this user's job can match
     if (!post) return res.status(404).json({ error: 'Job not found.' });
     res.json({ id: post.id, status: post.status });
+  } catch (error) {
+    next(error);
+  }
+});
+
+// One-click apply to one post: schedules a normal email job (default: now), marks the post applied.
+router.post('/posts/:id/apply', limits.send, async (req, res, next) => {
+  try {
+    const result = await applySvc.applyOne(req.user, String(req.params.id), req.body || {});
+    if (!result.job) return res.status(result.status).json({ field: result.field, error: result.error });
+    if (result.sendNow) scheduler.tick();
+    res.status(201).json(jobsSvc.publicJob(result.job));
+  } catch (error) {
+    next(error);
+  }
+});
+
+// Apply to many posts with one subject/message template, one email every gapMinutes.
+router.post('/apply-bulk', limits.send, async (req, res, next) => {
+  try {
+    const result = await applySvc.applyBulk(req.user, req.body || {});
+    if (result.status) return res.status(result.status).json({ field: result.field, error: result.error, skipped: result.skipped || [] });
+    if (result.sendNow) scheduler.tick();
+    res.status(result.created ? 201 : 200).json({ created: result.created, skipped: result.skipped, jobs: result.jobs.map(jobsSvc.publicJob) });
   } catch (error) {
     next(error);
   }

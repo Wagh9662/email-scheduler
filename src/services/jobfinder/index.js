@@ -7,6 +7,8 @@ const auth = require('../../auth');
 const mailer = require('../mailer');
 const wa = require('../whatsapp');
 const mailbox = require('./mailbox');
+const hrContacts = require('../hrContacts');
+const documents = require('../documents');
 const { parseAlert } = require('./parsers');
 const { scoreJob } = require('./matcher');
 const { str } = require('../../lib/validate');
@@ -17,6 +19,8 @@ const MAX_CHECKS_PER_LOOP = 3;
 const KEEP_PROCESSED_IDS = 500;
 const KEEP_POSTS_DAYS = 30;
 const MAX_LIST = 40;
+const HR_SCAN_EVERY_MS = 24 * 60 * 60 * 1000; // the 180-day look for recruiters in Gmail runs once a day
+const HR_SCAN_DAYS = 180;
 
 const checking = new Set();
 
@@ -95,6 +99,9 @@ async function recordReplies(uid, replies) {
     fresh.push({ job, reply });
   }
   await db.putMany(db.C.JOBS, changed);
+  // Applications sent from a Job finder post: the post becomes 'replied' (one call for all).
+  const postIds = [...new Set(fresh.map(({ job }) => job.jobPostId).filter(Boolean))];
+  if (postIds.length) await db.setJobPostsStatus(uid, postIds, 'replied');
   return fresh;
 }
 
@@ -118,6 +125,15 @@ async function notify(uid, via, text, subject) {
   return false;
 }
 
+// HR addresses found in alerts ('alert') and recruiters in Gmail matched to the user's companies ('gmail'),
+// saved with one call. Companies come from one query, only when there are senders to match.
+async function learnHrContacts(uid, posts, hrSenders) {
+  const fromAlerts = posts.filter((post) => post.hrEmail).map((post) => ({ company: post.company, email: post.hrEmail, source: 'alert' }));
+  const companies = hrSenders.length ? await db.jobPostCompanies(uid) : [];
+  const fromGmail = hrContacts.matchSenders(hrSenders, companies).map((match) => ({ ...match, source: 'gmail' }));
+  await hrContacts.rememberMany(uid, [...fromAlerts, ...fromGmail]);
+}
+
 // ---------- one check for one user ----------
 async function check(uid) {
   if (checking.has(uid)) return { busy: true };
@@ -126,14 +142,17 @@ async function check(uid) {
   checking.add(uid);
   try {
     const skipIds = new Set(settings.processedIds);
-    const { alerts, replies } = await mailbox.scan(accountOf(settings), { days: settings.lastCheckAt ? 2 : 7, skipIds });
+    const hrDue = !settings.hrScanAt || Date.now() - Date.parse(settings.hrScanAt) >= HR_SCAN_EVERY_MS;
+    const { alerts, replies, hrSenders = [] } = await mailbox.scan(accountOf(settings), { days: settings.lastCheckAt ? 2 : 7, skipIds, hrDays: hrDue ? HR_SCAN_DAYS : 0 });
     const posts = toPosts(uid, alerts, profileOf(settings));
     const added = await db.upsertJobPosts(posts);
+    await learnHrContacts(uid, posts, hrSenders);
     const newReplies = await recordReplies(uid, replies);
     const fresh = settingsOf(uid); // re-read: the user may have saved settings meanwhile
     fresh.processedIds = [...alerts.map((a) => a.messageId).filter(Boolean), ...fresh.processedIds].slice(0, KEEP_PROCESSED_IDS);
     fresh.lastCheckAt = new Date().toISOString();
     fresh.lastError = null;
+    if (hrDue) fresh.hrScanAt = fresh.lastCheckAt;
     await db.put(db.C.JOB_FINDER, fresh);
     for (const { job, reply } of newReplies) {
       const text = `📩 Reply received!\n${reply.from}\n"${str(reply.subject, 120)}"\n(for: ${str(job.subject, 80)})`;
@@ -217,9 +236,9 @@ function start() {
   setInterval(() => { db.deleteOldJobPosts(new Date(Date.now() - KEEP_POSTS_DAYS * 86400000)).catch(() => {}); }, 12 * 3600 * 1000);
 }
 
-// Removes everything of a deleted account.
+// Removes everything of a deleted account (Job finder data, saved documents with their files, HR contacts).
 async function forgetUser(uid) {
-  await Promise.all([db.del(db.C.JOB_FINDER, uid), db.deleteJobPostsOf(uid)]);
+  await Promise.all([db.del(db.C.JOB_FINDER, uid), db.deleteJobPostsOf(uid), documents.forgetUser(uid), hrContacts.forgetUser(uid)]);
 }
 
 module.exports = { start, check, rescore, settingsOf, publicSettings, cleanSettings, forgetUser, testAccount: mailbox.testAccount, accountOf };

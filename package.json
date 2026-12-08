@@ -5,7 +5,9 @@
   "main": "server.js",
   "scripts": {
     "start": "node --max-old-space-size=384 server.js",
-    "release": "node scripts/release.js"
+    "release": "node scripts/release.js",
+    "test": "node tests/run.js",
+    "dev": "node tests/dev-server.js"
   },
   "engines": {
     "node": ">=20"
@@ -23,5 +25,9 @@
     "pdf-parse": "^1.1.4",
     "pino": "^10.4.0",
     "qrcode": "^1.5.4"
+  },
+  "devDependencies": {
+    "mongodb-memory-server": "^10.4.3",
+    "smtp-server": "^3.21.9"
   }
 }

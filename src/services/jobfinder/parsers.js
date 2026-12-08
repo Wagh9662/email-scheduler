@@ -1,6 +1,7 @@
 // Reads job-alert emails from job portals and returns one clean record per job.
 // Known portals get exact parsing; any other sender falls back to a generic "job links" reader.
 const cheerio = require('cheerio');
+const { emailsInText, isUsableHrEmail } = require('../../lib/hrEmail');
 
 const clean = (text) => String(text || '').replace(/\s+/g, ' ').replace(/͏|‌| /g, ' ').trim();
 const SALARY_WORDS = /(₹|\brs\.?(?=\s|\d)|\binr\b|\blpa\b|\blacs?\b|\blakhs?\b|per (month|annum|year)|a (month|year)|\/month|\bpa\b|\bctc\b)/i;
@@ -48,23 +49,47 @@ function collect($, isJobLink, keyOf) {
 }
 
 const paramOf = (href, name) => { try { return new URL(href).searchParams.get(name); } catch { return null; } };
+// Host of an http(s) link, else ''. Links are shown in the app and opened by the user, so anything else
+// (javascript:, data:, ...) is never treated as a job link.
+const webHostOf = (href) => {
+  try {
+    const url = new URL(href);
+    return url.protocol === 'https:' || url.protocol === 'http:' ? url.hostname.toLowerCase() : '';
+  } catch { return ''; }
+};
+const isWebLink = (href) => webHostOf(href) !== '';
+// Exact portal domains (the domain itself or a subdomain), so look-alikes such as evilnaukri.com do not count.
+const INDEED_DOMAIN = /(^|\.)indeed\.[a-z]{2,}(\.[a-z]{2,})?$/i;
+const LINKEDIN_DOMAIN = /(^|\.)linkedin\.com$/i;
+const NAUKRI_DOMAIN = /(^|\.)naukri\.com$/i;
+const onDomain = (href, domain) => domain.test(webHostOf(href));
+// An HR address written in a job card ("Send CV to hr@acme.com") or behind a mailto: link in it.
+// No-reply, alert and job-portal addresses are ignored. Returns '' when there is none.
+function hrEmailIn($, card) {
+  const fromLinks = $(card).find('a[href]').addBack('a[href]').toArray()
+    .map((a) => String($(a).attr('href') || '').trim())
+    .filter((href) => /^mailto:/i.test(href))
+    .map((href) => { try { return decodeURIComponent(href.slice(7).split(/[?,;]/)[0]).trim().toLowerCase(); } catch { return ''; } })
+    .filter(isUsableHrEmail);
+  return fromLinks[0] || emailsInText(pieces($, card).join(' '))[0] || '';
+}
 const splitTags = (texts) => ({ tags: texts.filter((t) => TAG_WORDS.test(t)), rest: texts.filter((t) => !TAG_WORDS.test(t)) });
 
 // ---------- Indeed ----------
 function indeed($) {
-  const isJob = (href) => /indeed\.[a-z.]+\/(rc\/clk|pagead\/clk|viewjob)/i.test(href || '') && !!paramOf(href, 'jk');
+  const isJob = (href) => onDomain(href, INDEED_DOMAIN) && /\/(rc\/clk|pagead\/clk|viewjob)/i.test(new URL(href).pathname) && !!paramOf(href, 'jk');
   return collect($, isJob, (href) => paramOf(href, 'jk')).map(({ key, href, card }) => {
     const { tags, rest } = splitTags(pieces($, card));
     const salary = salaryIn(rest);
     const [title, company, location] = rest.filter((t) => t !== salary);
     const host = (() => { try { return new URL(href).host; } catch { return 'in.indeed.com'; } })();
-    return { portal: 'indeed', externalId: key, title, company, location, salary, tags, url: `https://${host}/viewjob?jk=${encodeURIComponent(key)}` };
+    return { portal: 'indeed', externalId: key, title, company, location, salary, tags, url: `https://${host}/viewjob?jk=${encodeURIComponent(key)}`, hrEmail: hrEmailIn($, card) };
   });
 }
 
 // ---------- LinkedIn ----------
 function linkedin($) {
-  const idOf = (href) => ((href || '').match(/linkedin\.com\/(?:comm\/)?jobs\/view\/(\d+)/) || [])[1] || null;
+  const idOf = (href) => (onDomain(href, LINKEDIN_DOMAIN) && (new URL(href).pathname.match(/^\/(?:comm\/)?jobs\/view\/(\d+)/) || [])[1]) || null;
   return collect($, (href) => !!idOf(href), idOf).map(({ key, card }) => {
     const { tags, rest } = splitTags(pieces($, card));
     const title = rest[0];
@@ -74,14 +99,14 @@ function linkedin($) {
     const workplace = (location.match(/\((Remote|On-site|Hybrid)\)/i) || [])[1] || '';
     return {
       portal: 'linkedin', externalId: key, title, company: clean(company), location: clean(location.replace(/\((Remote|On-site|Hybrid)\)/i, '')),
-      salary: salaryIn(rest), tags: workplace ? [...tags, workplace] : tags, url: `https://www.linkedin.com/jobs/view/${key}/`,
+      salary: salaryIn(rest), tags: workplace ? [...tags, workplace] : tags, url: `https://www.linkedin.com/jobs/view/${key}/`, hrEmail: hrEmailIn($, card),
     };
   });
 }
 
 // ---------- Naukri ----------
 function naukri($) {
-  const isJob = (href) => /naukri\.com\/(jd|job-listings)/i.test(href || '');
+  const isJob = (href) => onDomain(href, NAUKRI_DOMAIN) && /^\/(jd|job-listings)/i.test(new URL(href).pathname);
   const keyOf = (href) => ((href || '').match(/-(\d{9,15})(?:[/?#]|$)/) || [])[1] || (href || '').replace(/[?#].*$/, '');
   return collect($, isJob, keyOf).map(({ key, href, card }) => {
     const { tags, rest } = splitTags(pieces($, card));
@@ -91,28 +116,28 @@ function naukri($) {
     const exp = (href.match(/-(\d+)-to-(\d+)-years/) || []);
     return {
       portal: 'naukri', externalId: key, title, company, location, salary, tags,
-      experience: exp.length ? `${exp[1]}-${exp[2]} yrs` : '', url: href.replace(/[?#].*$/, ''),
+      experience: exp.length ? `${exp[1]}-${exp[2]} yrs` : '', url: href.replace(/[?#].*$/, ''), hrEmail: hrEmailIn($, card),
     };
   });
 }
 
 // ---------- any other portal: job-looking links with a sensible title ----------
 function generic($, portal) {
-  const isJob = (href) => /^https?:\/\//i.test(href || '') && /(job|jobs|career|careers|vacanc|opening|position|\/jd\/)/i.test(href)
+  const isJob = (href) => isWebLink(href) && /(job|jobs|career|careers|vacanc|opening|position|\/jd\/)/i.test(href)
     && !/(unsubscribe|settings|preferences|privacy|help|login|signin|sign-in|alerts?\/manage|search\?|\/jobs\/?$)/i.test(href);
   const keyOf = (href) => (href || '').replace(/[?#].*$/, '');
   return collect($, isJob, keyOf).map(({ key, href, card, anchor }) => {
     const { tags, rest } = splitTags(pieces($, card));
     const title = clean($(anchor).text()) || rest[0];
     const others = rest.filter((t) => t !== title);
-    return { portal, externalId: key, title, company: others[0] || '', location: others[1] || '', salary: others.find(isSalary) || '', tags, url: href };
+    return { portal, externalId: key, title, company: others[0] || '', location: others[1] || '', salary: others.find(isSalary) || '', tags, url: href, hrEmail: hrEmailIn($, card) };
   }).filter((job) => job.title && job.title.length >= 6 && job.title.length <= 120 && !/^(view|see|apply|more|click)/i.test(job.title));
 }
 
 const PORTALS = [
-  { name: 'indeed', match: /indeed\.com$/i, parse: indeed },
-  { name: 'linkedin', match: /linkedin\.com$/i, parse: linkedin },
-  { name: 'naukri', match: /naukri\.com$/i, parse: naukri },
+  { name: 'indeed', match: INDEED_DOMAIN, parse: indeed },
+  { name: 'linkedin', match: LINKEDIN_DOMAIN, parse: linkedin },
+  { name: 'naukri', match: NAUKRI_DOMAIN, parse: naukri },
 ];
 // Senders that count as job alerts (used to search the mailbox). Extend freely.
 const ALERT_SENDERS = [
@@ -139,9 +164,9 @@ function parseAlert({ from, html, date }) {
     .map((job) => ({
       ...job,
       title: clean(job.title).slice(0, 160), company: clean(job.company).slice(0, 120), location: clean(job.location).slice(0, 120),
-      salary: clean(job.salary).slice(0, 60), tags: [...new Set(job.tags || [])].slice(0, 6), receivedAt,
+      salary: clean(job.salary).slice(0, 60), tags: [...new Set(job.tags || [])].slice(0, 6), hrEmail: job.hrEmail || '', receivedAt,
     }))
-    .filter((job) => job.title && job.url);
+    .filter((job) => job.title && isWebLink(job.url)); // last guard: every parser must hand back an http(s) link
 }
 
 module.exports = { parseAlert, portalNameOf, ALERT_SENDERS };

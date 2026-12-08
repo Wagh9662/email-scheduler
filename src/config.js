@@ -16,6 +16,9 @@ module.exports = {
 
   // Who may call the API from a browser (comma separated). Empty = same site only.
   ALLOWED_ORIGINS: String(process.env.ALLOWED_ORIGINS || '').split(',').map((s) => s.trim()).filter(Boolean),
+  // This server's own public address, for links in emails. Render sets RENDER_EXTERNAL_URL by itself.
+  // Without it the Host header is used, which a client can fake, so set one of these in production.
+  PUBLIC_URL: String(process.env.PUBLIC_URL || process.env.RENDER_EXTERNAL_URL || '').replace(/\/+$/, ''),
 
   // Shared mail account (the admin's Brevo / Gmail). Only the admin, and users the admin allows, may use it.
   SMTP: {
@@ -41,6 +44,8 @@ module.exports = {
   // Messages
   MAX_FILES: 10,
   MAX_TOTAL_MB: num(process.env.MAX_TOTAL_MB, 10),
+  // Attachments of a user's scheduled / running messages kept in the database at once (the free database is 512 MB).
+  ATTACHMENT_QUOTA_MB: num(process.env.ATTACHMENT_QUOTA_MB, 50),
   MAX_RECIPIENTS: num(process.env.MAX_RECIPIENTS, 1000),
   MAX_TOGETHER: 50,
   MAX_SUBJECT: 255,

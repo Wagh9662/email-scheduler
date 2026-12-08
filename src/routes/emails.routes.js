@@ -18,7 +18,6 @@ const UPLOAD_ERRORS = {
   LIMIT_FILE_COUNT: `You can attach at most ${config.MAX_FILES} files.`,
   LIMIT_FIELD_VALUE: 'The message is too long.',
 };
-const DUPLICATE_WINDOW_MS = 60 * 1000;
 
 const myJobs = (req) => db.find(db.C.JOBS, (job) => job.userId === req.user.id);
 function findMyJob(req) {
@@ -26,32 +25,25 @@ function findMyJob(req) {
   const job = id ? db.get(db.C.JOBS, id) : null;
   return job && job.userId === req.user.id ? job : null;
 }
-const duplicateKey = (job) => [job.channel || 'email', job.subject, [...job.to].sort().join(',')].join('|');
 
 router.get('/', (req, res) => res.json(myJobs(req).map(jobsSvc.publicJob)));
 
-router.post('/', limits.send, uploadSlot, (req, res, next) => {
+// Refuses early, before the upload is read, when the user is already at the attachment quota.
+function attachmentQuotaLeft(req, res, next) {
+  if (jobsSvc.attachmentBytesInUse(req.user.id) >= jobsSvc.QUOTA_BYTES) return res.status(400).json(jobsSvc.quotaError());
+  next();
+}
+
+router.post('/', limits.send, attachmentQuotaLeft, uploadSlot, (req, res, next) => {
   upload.array('attachments', config.MAX_FILES)(req, res, async (uploadError) => {
     try {
       if (uploadError) return res.status(400).json({ field: 'attachments', error: UPLOAD_ERRORS[uploadError.code] || 'Upload failed.' });
-      const existing = myJobs(req);
-      const activeCount = existing.filter((job) => jobsSvc.ACTIVE.includes(job.status)).length;
-      if (activeCount >= config.MAX_ACTIVE_JOBS_PER_USER) {
-        return res.status(429).json({ error: `You already have ${activeCount} scheduled messages. Wait for some to finish or cancel a few.` });
-      }
-      const files = req.files || [];
+      // Same path as Job finder "apply": uploads + saved documents (documentIds), quota, caps, checks, save.
       const body = req.body || {};
-      const result = body.channel === 'whatsapp' ? jobsSvc.validateWhatsApp(req.user, body, files) : jobsSvc.validateEmail(req.user, body, files);
-      if (result.error) return res.status(400).json(result);
-      const { job, sendNow } = result;
-      const key = duplicateKey(job);
-      const twin = existing.find((other) => jobsSvc.ACTIVE.includes(other.status) && duplicateKey(other) === key
-        && Math.abs(Date.parse(other.sendAt) - Date.parse(job.sendAt)) < DUPLICATE_WINDOW_MS);
-      if (twin) return res.status(409).json({ field: job.channel === 'whatsapp' ? 'body' : 'subject', error: 'This same message is already scheduled for this time.' });
-      await jobsSvc.attachFiles(job, files);
-      await db.put(db.C.JOBS, job);
-      if (sendNow) scheduler.tick();
-      res.status(201).json(jobsSvc.publicJob(job));
+      const result = await jobsSvc.scheduleJobs(req.user, { bodies: [body], uploads: req.files || [], documentIds: body.documentIds });
+      if (!result.jobs) return res.status(result.status).json({ field: result.field, error: result.error });
+      if (result.sendNow) scheduler.tick();
+      res.status(201).json(jobsSvc.publicJob(result.jobs[0]));
     } catch (error) {
       next(error);
     }

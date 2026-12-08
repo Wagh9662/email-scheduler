@@ -1,6 +1,6 @@
 /* Saved templates: named lists of emails (+ optional subject / message).
-   Stored on the server and mirrored in this browser, so they come back even if
-   the free server restarts and forgets them. */
+   Stored on the server (the source of truth); the browser keeps a read-only copy
+   so the list is still usable while offline. */
 (() => {
   const $ = (s) => document.querySelector(s);
   const LOCAL = 'es_saved_templates_v1';
@@ -11,6 +11,8 @@
 
   const ES = () => window.ES;
   const esc = (s) => ES().esc(s);
+  // "1 email" / "3 emails"
+  const emailCount = (count) => `${count} email${count === 1 ? '' : 's'}`;
   const fmt = (d) => new Date(d).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' });
 
   function readLocal() {
@@ -22,17 +24,9 @@
 
   async function load() {
     try {
-      const server = await ES().api('/api/templates');
-      const local = readLocal();
-      if (!server.length && local.length) {
-        // Server lost its file (restart/redeploy): put the browser copy back.
-        list = await ES().api('/api/templates', {
-          method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ templates: local }),
-        });
-        ES().toast(`Restored ${list.length} saved template${list.length > 1 ? 's' : ''} from this browser.`);
-      } else {
-        list = server;
-      }
+      // The server list is the source of truth: an empty list means the user deleted them
+      // (maybe on another device), so the browser copy is never pushed back.
+      list = await ES().api('/api/templates');
       loaded = true;
       writeLocal();
     } catch (e) {
@@ -67,7 +61,7 @@
     JOB_FIELDS.forEach((f) => { const el = $('#tpl-' + f); if (el && job[f] !== undefined) el.value = job[f]; });
     const exp = $('#tpl-exp');
     if (exp) exp.dispatchEvent(new Event('change'));
-    const tone = document.querySelector(`input[name=tplTone][value="${job.tone || 'formal'}"]`);
+    const tone = document.querySelector(`input[name=tplTone][value="${CSS.escape(job.tone || 'formal')}"]`);
     if (tone) tone.checked = true;
     try { localStorage.setItem('es_job_profile', JSON.stringify(job)); } catch { /* ignore */ }
   }
@@ -125,7 +119,7 @@
     const sel = $('#savedSelect');
     const current = sel.value;
     sel.innerHTML = `<option value="">${list.length ? `Saved templates (${list.length})…` : 'No saved templates yet'}</option>` +
-      list.map((t) => `<option value="${esc(t.id)}">${esc(t.name)} · ${t.to.length + t.cc.length + t.bcc.length} emails${t.job ? ' · job details' : ''}</option>`).join('');
+      list.map((t) => `<option value="${esc(t.id)}">${esc(t.name)} · ${emailCount(t.to.length + t.cc.length + t.bcc.length)}${t.job ? ' · job details' : ''}</option>`).join('');
     if (list.some((t) => t.id === current)) sel.value = current;
   }
   $('#savedUse').addEventListener('click', () => {
@@ -157,7 +151,7 @@
     const t = { id: existing ? existing.id : undefined, name, ...cur, job: readJob(), updatedAt: new Date().toISOString() };
     try {
       await persist(existing ? list.map((x) => (x.id === existing.id ? t : x)) : [...list, t]);
-      ES().toast(`Saved "${name}" (${cur.to.length + cur.cc.length + cur.bcc.length} emails${t.job ? ' + job details' : ''}).`);
+      ES().toast(`Saved "${name}" (${emailCount(cur.to.length + cur.cc.length + cur.bcc.length)}${t.job ? ' + job details' : ''}).`);
     } catch (e) { ES().toast(e.message, 'err'); }
   });
 
@@ -168,9 +162,9 @@
     dirty = false;
     return true;
   };
-  function openModal() {
+  async function openModal() {
     window.UI.openModal(modal, { beforeClose: confirmDiscard });
-    if (!loaded) load();
+    if (!loaded) await load();
     renderList();
     if (!editingId && list.length) openEditor(list[0].id);
     if (!list.length) openEditor('new');
@@ -186,7 +180,7 @@
       <li data-id="${esc(t.id)}" class="${t.id === editingId ? 'active' : ''}">
         <div class="nm">${esc(t.name)}${t.job ? '<span class="job-tag">JOB</span>' : ''}</div>
         <div class="meta">${t.to.length} To${t.cc.length ? ` · ${t.cc.length} CC` : ''}${t.bcc.length ? ` · ${t.bcc.length} BCC` : ''} · ${fmt(t.updatedAt)}</div>
-      </li>`).join('') : `<li class="meta" style="cursor:default">${list.length ? 'No match.' : 'No templates yet.'}</li>`;
+      </li>`).join('') : `<li class="muted small">${list.length ? 'No match.' : 'No templates yet.'}</li>`;
   }
   $('#savedFilter').addEventListener('input', renderList);
   $('#savedList').addEventListener('click', (e) => {
@@ -248,24 +242,28 @@
       updatedAt: new Date().toISOString(),
     };
   }
-  $('#sv-save').addEventListener('click', async () => {
+  // Saves the open template. Returns true when it was saved.
+  async function saveEditor() {
     let t;
-    try { t = readEditor(); } catch (e) { ES().toast(e.message, 'err'); return; }
+    try { t = readEditor(); } catch (e) { ES().toast(e.message, 'err'); return false; }
     const btn = $('#sv-save');
     btn.disabled = true;
     try {
       const next = editingId === 'new' ? [...list, t] : list.map((x) => (x.id === editingId ? t : x));
       const saved = await persist(next);
-      const fresh = saved.find((x) => x.name.toLowerCase() === t.name.toLowerCase());
+      const fresh = saved.find((x) => x.name.toLowerCase() === t.name.toLowerCase()) || t;
       dirty = false;
-      openEditor(fresh.id);
-      ES().toast(`Saved "${fresh.name}" – ${fresh.to.length + fresh.cc.length + fresh.bcc.length} emails.`);
+      if (fresh.id) openEditor(fresh.id);
+      ES().toast(`Saved "${fresh.name}" – ${emailCount(fresh.to.length + fresh.cc.length + fresh.bcc.length)}.`);
+      return true;
     } catch (e) {
       ES().toast(e.message, 'err');
+      return false;
     } finally {
       btn.disabled = false;
     }
-  });
+  }
+  $('#sv-save').addEventListener('click', saveEditor);
   $('#sv-delete').addEventListener('click', async () => {
     const t = list.find((x) => x.id === editingId);
     if (!t || !confirm(`Delete "${t.name}"? This can't be undone.`)) return;
@@ -279,14 +277,16 @@
       ES().toast(`Deleted "${t.name}".`);
     } catch (e) { ES().toast(e.message, 'err'); }
   });
-  $('#sv-use').addEventListener('click', () => {
+  $('#sv-use').addEventListener('click', async () => {
     let t;
     try { t = readEditor(); } catch (e) { ES().toast(e.message, 'err'); return; }
-    if (dirty && confirm('Save your changes to this template first?')) { $('#sv-save').click(); }
+    if (dirty && confirm('Save your changes to this template first?') && !(await saveEditor())) return;
     dirty = false;
     useTemplate(t);
   });
 
   // Load once the user is logged in (the job list loading means the API is reachable).
   document.addEventListener('jobs:loaded', () => { if (!loaded) load(); }, { once: false });
+  // Signed out: forget this account's templates (the next account loads its own).
+  document.addEventListener('es:logout', () => { list = []; loaded = false; editingId = null; dirty = false; renderSelect(); });
 })();

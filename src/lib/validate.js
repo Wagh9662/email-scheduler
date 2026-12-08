@@ -16,5 +16,8 @@ const fieldError = (field, error) => ({ field, error });
 const safeId = (v) => (typeof v === 'string' && /^[\w-]{1,64}$/.test(v) ? v : null);
 const cleanName = (v, max = 70) => str(v, max + 1).trim();
 const hasUnsafeHeaderChars = (v) => /[<>"\r\n]/.test(v);
+// For any user-supplied text placed inside HTML we build (emails), so it is shown as text and never run.
+const HTML_ENTITIES = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' };
+const escapeHtml = (v) => String(v ?? '').replace(/[&<>"']/g, (ch) => HTML_ENTITIES[ch]);
 
-module.exports = { EMAIL_RE, str, isValidEmail, parseList, duplicatesIn, short, fieldError, safeId, cleanName, hasUnsafeHeaderChars };
+module.exports = { EMAIL_RE, str, isValidEmail, parseList, duplicatesIn, short, fieldError, safeId, cleanName, hasUnsafeHeaderChars, escapeHtml };

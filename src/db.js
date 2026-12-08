@@ -10,6 +10,8 @@ const C = Object.freeze({
   USER_SETTINGS: 'user_settings',
   DAILY_USAGE: 'daily_usage',
   JOB_FINDER: 'job_finder', // per-user Job finder settings (small)
+  DOCUMENTS: 'documents', // saved resumes etc. (metadata only, max 3 per user; bytes live in attachments)
+  HR_CONTACTS: 'hr_contacts', // company -> HR email per user (capped per user)
 });
 const ATTACHMENTS = 'attachments';
 const WA_AUTH = 'wa_auth'; // WhatsApp login keys per user (survive restarts; not kept in memory)
@@ -235,7 +237,36 @@ async function jobPostStatsFor(userIds, since) {
   return new Map(rows.map((row) => [row._id, { found: row.found, strong: row.strong, top: row.top }]));
 }
 const deleteJobPostsOf = (userId) => collection(JOB_POSTS).deleteMany({ userId });
+// Several posts of one user by id, with ONE query (other users' ids never match).
+async function jobPostsByIds(userId, ids) {
+  if (!ids.length) return [];
+  const docs = await collection(JOB_POSTS).find({ userId, id: { $in: ids.map(String) } }, { projection: { _id: 0 } }).toArray();
+  return docs.map((doc) => fromStored(doc).value);
+}
+// Sets one status on many posts of one user with ONE call.
+async function setJobPostsStatus(userId, ids, status) {
+  if (!POST_STATUSES.includes(status)) throw new Error('Unknown status.');
+  if (!ids.length) return 0;
+  const result = await collection(JOB_POSTS).updateMany({ userId, id: { $in: ids.map(String) } }, { $set: { status, statusAt: new Date() } });
+  return result.modifiedCount;
+}
+// Distinct company names of a user's posts (for matching HR senders to companies), ONE query.
+const jobPostCompanies = (userId) => collection(JOB_POSTS).distinct('company', { userId });
 const deleteOldJobPosts = (before) => collection(JOB_POSTS).deleteMany({ receivedAt: { $lt: before }, status: { $in: ['new', 'ignored'] } });
+
+// Daily send counters older than this many days are no longer shown anywhere; drops them with one call.
+// Day keys are YYYY-MM-DD text in memory, so plain text comparison orders them by date.
+async function pruneDailyUsage(keepDays = 60) {
+  const oldestKept = new Date(Date.now() - keepDays * 86400000).toISOString().slice(0, 10);
+  const oldIds = find(C.DAILY_USAGE, (record) => String(record.date) < oldestKept).map((record) => record.id);
+  await delMany(C.DAILY_USAGE, oldIds);
+  return oldIds.length;
+}
+// Cheap round trip for /health: tells whether MongoDB answers.
+async function ping() {
+  if (!mongoDb) throw new Error('Database is not connected.');
+  await mongoDb.command({ ping: 1 });
+}
 
 // Removes everything in the connected database (used only by the automated tests on the test database).
 async function dropDatabaseForTests() {
@@ -247,5 +278,6 @@ module.exports = {
   C, init, all, get, find, put, putMany, del, delMany, putFile, getFiles, delFiles,
   getWaAuth, setWaAuth, clearWaAuth, linkedWaUsers,
   upsertJobPosts, findJobPosts, setJobPostStatus, jobPostStats, jobPostStatsFor, jobPostsForScoring, updateJobPostScores, deleteJobPostsOf, deleteOldJobPosts, POST_STATUSES,
-  dropDatabaseForTests,
+  jobPostsByIds, setJobPostsStatus, jobPostCompanies,
+  pruneDailyUsage, ping, dropDatabaseForTests,
 };

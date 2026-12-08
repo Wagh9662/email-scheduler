@@ -5,6 +5,7 @@
 const QRCode = require('qrcode');
 const pino = require('pino');
 const db = require('../db');
+const { todayKey } = require('../lib/dates');
 const { useMongoAuthState } = require('./waAuthState');
 const {
   default: makeWASocket,
@@ -48,12 +49,12 @@ function normalizePhone(raw) {
 }
 
 // ---------- daily counter (per user, stored in MongoDB → daily_usage) ----------
-const today = () => new Date().toISOString().slice(0, 10);
-const usageId = (uid) => `wa:${safeId(uid)}:${today()}`;
+// Same local day as the email quota (APP_TZ), so both counters reset at the same midnight.
+const usageId = (uid) => `wa:${safeId(uid)}:${todayKey()}`;
 const sentToday = (uid) => (db.get(db.C.DAILY_USAGE, usageId(uid)) || { count: 0 }).count;
 async function addSent(uid) {
   const id = usageId(uid);
-  const record = db.get(db.C.DAILY_USAGE, id) || { id, key: `wa:${safeId(uid)}`, date: today(), count: 0 };
+  const record = db.get(db.C.DAILY_USAGE, id) || { id, key: `wa:${safeId(uid)}`, date: todayKey(), count: 0 };
   record.count++;
   await db.put(db.C.DAILY_USAGE, record);
 }

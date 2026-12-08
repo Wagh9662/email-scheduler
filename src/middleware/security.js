@@ -26,12 +26,23 @@ function securityHeaders(req, res, next) {
 }
 
 // ---------- CORS: only our own site(s) may call the API from a browser ----------
+const LOCAL_ORIGIN = /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/;
+// Origins we would put into a link inside an email. Unlike CORS this does NOT trust the Host header,
+// because a script can send any Host and would then receive a link pointing at its own site.
+const isTrustedOrigin = (origin) => !!origin && (config.ALLOWED_ORIGINS.includes(origin)
+  || origin === config.PUBLIC_URL || (!config.IS_PROD && LOCAL_ORIGIN.test(origin)));
+
+// Where links in emails should point: the page the request came from if we know it, otherwise our own site.
+function linkOrigin(req) {
+  const origin = req.headers.origin;
+  if (isTrustedOrigin(origin)) return origin;
+  return config.ALLOWED_ORIGINS[0] || config.PUBLIC_URL || `${req.protocol}://${req.get('host')}`;
+}
+
 function cors(req, res, next) {
   const origin = req.headers.origin;
   if (origin) {
-    const self = `https://${req.headers.host}`;
-    const allowed = origin === self || config.ALLOWED_ORIGINS.includes(origin)
-      || (!config.IS_PROD && /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(origin));
+    const allowed = origin === `https://${req.headers.host}` || isTrustedOrigin(origin);
     if (!allowed) {
       if (req.method === 'OPTIONS' || req.path.startsWith('/api/')) return res.status(403).json({ error: 'Origin not allowed.' });
     } else {
@@ -68,15 +79,23 @@ function rateLimit({ windowMs, max, key, message }) {
 }
 const byIp = (req) => req.ip || 'unknown';
 const byUser = (req) => (req.user ? req.user.id : byIp(req));
+// Same normalising as auth.normalizeEmail, so "A@x.com " and "a@x.com" share one counter.
+const byEmail = (req) => `email:${String((req.body && req.body.email) || '').trim().toLowerCase().slice(0, 254)}`;
+const RESET_LIMIT_MESSAGE = 'Too many reset requests. Try again in an hour.';
 
 const limits = {
   login: rateLimit({ windowMs: 15 * 60000, max: 10, key: byIp, message: 'Too many sign-in attempts. Try again in 15 minutes.' }),
   inviteLookup: rateLimit({ windowMs: 10 * 60000, max: 30, key: byIp, message: 'Too many invite checks. Try again later.' }),
   register: rateLimit({ windowMs: 60 * 60000, max: 5, key: byIp, message: 'Too many sign-ups from this network. Try again later.' }),
+  // Forgot password: per network, and per address so one inbox cannot be flooded from many networks.
+  // The same answer for every address, so the limit does not reveal whether an account exists.
+  resetByIp: rateLimit({ windowMs: 60 * 60000, max: 5, key: byIp, message: RESET_LIMIT_MESSAGE }),
+  resetByEmail: rateLimit({ windowMs: 60 * 60000, max: 3, key: byEmail, message: RESET_LIMIT_MESSAGE }),
   api: rateLimit({ windowMs: 60000, max: 240, key: byUser }),
   send: rateLimit({ windowMs: 60000, max: 20, key: byUser, message: 'Too many messages scheduled in a minute. Wait a moment.' }),
   smtpTest: rateLimit({ windowMs: 10 * 60000, max: 8, key: byUser, message: 'Too many test attempts. Try again in a few minutes.' }),
   waLink: rateLimit({ windowMs: 10 * 60000, max: 10, key: byUser, message: 'Too many WhatsApp link attempts. Try again later.' }),
+  documentUpload: rateLimit({ windowMs: 10 * 60000, max: 20, key: byUser, message: 'Too many uploads. Try again in a few minutes.' }),
 };
 
 // Uploads are held in memory while they are saved, so the total size being processed at once is capped
@@ -151,4 +170,4 @@ function errorHandler(err, req, res, next) {
   res.status(500).json({ error: 'Something went wrong. Please try again.' });
 }
 
-module.exports = { httpsOnly, securityHeaders, cors, limits, uploadSlot, requireAuth, requireAdmin, notFound, errorHandler };
+module.exports = { httpsOnly, securityHeaders, cors, linkOrigin, limits, uploadSlot, requireAuth, requireAdmin, notFound, errorHandler };

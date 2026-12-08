@@ -4,130 +4,441 @@
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
 <title>How it works · Email Scheduler</title>
+<meta name="description" content="Step-by-step guide to Email Scheduler: email set-up, scheduling, templates, WhatsApp, Job finder, invites and account." />
+<meta name="theme-color" content="#4f46e5" />
 <link rel="icon" type="image/svg+xml" href="favicon.svg" />
-<link rel="stylesheet" href="css/styles.css?v=2026.12.08-1144" />
-<style>
-  .help { max-width: 820px; margin: 24px auto 60px; padding: 0 16px; }
-  .help .card { margin-bottom: 16px; }
-  .help h1 { font-size: 24px; margin: 0 0 4px; }
-  .help h2 { font-size: 17px; margin: 0 0 10px; display: flex; align-items: center; gap: 8px; }
-  .help h2 .n { width: 26px; height: 26px; border-radius: 50%; background: var(--primary); color: #fff; display: grid; place-items: center; font-size: 13px; flex: none; }
-  .help p, .help li { color: #374151; line-height: 1.6; }
-  .help ul, .help ol { margin: 6px 0 0; padding-left: 20px; }
-  .help code { background: #f3f4f6; padding: 1px 6px; border-radius: 6px; font-size: 13px; }
-  .help .tip { background: var(--info-soft); color: #1e40af; border-radius: 10px; padding: 10px 12px; margin-top: 10px; font-size: 13.5px; }
-  .help .warn { background: var(--warn-soft); color: #92400e; border-radius: 10px; padding: 10px 12px; margin-top: 10px; font-size: 13.5px; }
-  .help table { width: 100%; border-collapse: collapse; font-size: 14px; margin-top: 6px; }
-  .help td, .help th { border-bottom: 1px solid var(--line); padding: 8px 6px; text-align: left; vertical-align: top; }
-  .help th { color: var(--muted); font-weight: 600; }
-</style>
+<link rel="stylesheet" href="css/styles.css?v=2026.12.08-1244" />
+<link rel="stylesheet" href="css/help.css?v=2026.12.08-1244" />
 </head>
-<body>
-<header class="topbar">
-  <div class="brand">
-    <div class="brand-mark"><svg class="i" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="m3 7 9 6 9-6"/></svg></div>
-    <div><div class="brand-name">Email Scheduler</div><div class="brand-sub">How it works</div></div>
-  </div>
-  <a class="btn ghost sm" href="./">← Back to the app</a>
+<body class="help-page">
+
+<!-- Icon set (inline SVG sprite, same drawings as the app) -->
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <defs>
+    <symbol id="i-mail" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="m3 7 9 6 9-6"/></symbol>
+    <symbol id="i-send" viewBox="0 0 24 24"><path d="M22 2 11 13"/><path d="M22 2 15 22l-4-9-9-4z"/></symbol>
+    <symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></symbol>
+    <symbol id="i-calendar" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="17" rx="2"/><path d="M3 9h18M8 2v4M16 2v4"/></symbol>
+    <symbol id="i-clip" viewBox="0 0 24 24"><path d="m21 11-8.5 8.5a5 5 0 0 1-7-7L14 4a3.5 3.5 0 0 1 5 5l-8.5 8.5a2 2 0 0 1-3-3L15 7"/></symbol>
+    <symbol id="i-users" viewBox="0 0 24 24"><circle cx="9" cy="8" r="4"/><path d="M2 21a7 7 0 0 1 14 0"/><path d="M16 4a4 4 0 0 1 0 8M22 21a7 7 0 0 0-4-6.3"/></symbol>
+    <symbol id="i-user" viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/></symbol>
+    <symbol id="i-text" viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h10"/></symbol>
+    <symbol id="i-tag" viewBox="0 0 24 24"><path d="M20.6 13.4 13.4 20.6a2 2 0 0 1-2.8 0L3 13V3h10l7.6 7.6a2 2 0 0 1 0 2.8z"/><circle cx="7.5" cy="7.5" r="1.5"/></symbol>
+    <symbol id="i-upload" viewBox="0 0 24 24"><path d="M12 16V4M7 9l5-5 5 5"/><path d="M4 16v3a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-3"/></symbol>
+    <symbol id="i-x" viewBox="0 0 24 24"><path d="M18 6 6 18M6 6l12 12"/></symbol>
+    <symbol id="i-check" viewBox="0 0 24 24"><path d="M20 6 9 17l-5-5"/></symbol>
+    <symbol id="i-alert" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 8v5M12 16h.01"/></symbol>
+    <symbol id="i-info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 11v6M12 7.5h.01"/></symbol>
+    <symbol id="i-trash" viewBox="0 0 24 24"><path d="M3 6h18M8 6V4h8v2M6 6l1 15h10l1-15"/></symbol>
+    <symbol id="i-stop" viewBox="0 0 24 24"><rect x="6" y="6" width="12" height="12" rx="2"/></symbol>
+    <symbol id="i-copy" viewBox="0 0 24 24"><rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15V5a2 2 0 0 1 2-2h10"/></symbol>
+    <symbol id="i-lock" viewBox="0 0 24 24"><rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></symbol>
+    <symbol id="i-refresh" viewBox="0 0 24 24"><path d="M21 12a9 9 0 1 1-2.6-6.4L21 8"/><path d="M21 3v5h-5"/></symbol>
+    <symbol id="i-briefcase" viewBox="0 0 24 24"><rect x="2" y="7" width="20" height="14" rx="2"/><path d="M16 7V5a2 2 0 0 0-2-2h-4a2 2 0 0 0-2 2v2M2 13h20"/></symbol>
+    <symbol id="i-external" viewBox="0 0 24 24"><path d="M15 3h6v6M10 14 21 3M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/></symbol>
+    <symbol id="i-zap" viewBox="0 0 24 24"><path d="M13 2 3 14h9l-1 8 10-12h-9z"/></symbol>
+    <symbol id="i-inbox" viewBox="0 0 24 24"><path d="M22 12h-6l-2 3h-4l-2-3H2"/><path d="M5.5 5h13L22 12v6a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2v-6z"/></symbol>
+    <symbol id="i-wa" viewBox="0 0 24 24"><path d="M3 21l1.6-4.7A8.5 8.5 0 1 1 7.9 19.6z"/><path d="M9 8.5c0 3.5 3 6.5 6.5 6.5l1-1.5-2-1-1 1c-1.3-.5-2.5-1.7-3-3l1-1-1-2z"/></symbol>
+    <symbol id="i-phone" viewBox="0 0 24 24"><rect x="6" y="2" width="12" height="20" rx="2"/><path d="M11 18h2"/></symbol>
+    <symbol id="i-qr" viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/><path d="M14 14h3v3h-3zM20 14v.01M14 20h.01M17 17h4v4"/></symbol>
+    <symbol id="i-server" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="7" rx="2"/><rect x="3" y="13" width="18" height="7" rx="2"/><path d="M7 7.5h.01M7 16.5h.01"/></symbol>
+    <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m21 21-4.3-4.3"/></symbol>
+    <symbol id="i-code" viewBox="0 0 24 24"><path d="m16 18 6-6-6-6M8 6l-6 6 6 6"/></symbol>
+    <!-- help-page extras, same stroke style -->
+    <symbol id="i-arrow-left" viewBox="0 0 24 24"><path d="M19 12H5M12 19l-7-7 7-7"/></symbol>
+    <symbol id="i-chevron" viewBox="0 0 24 24"><path d="m9 6 6 6-6 6"/></symbol>
+    <symbol id="i-shield" viewBox="0 0 24 24"><path d="M12 3 4 6v6c0 5 3.4 8.3 8 9 4.6-.7 8-4 8-9V6z"/><path d="m9 12 2 2 4-4"/></symbol>
+    <symbol id="i-key" viewBox="0 0 24 24"><circle cx="7.5" cy="15.5" r="4.5"/><path d="m11 12 9-9M16 7l3 3M14 9l2 2"/></symbol>
+    <symbol id="i-help" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M9.5 9a2.5 2.5 0 0 1 5 .5c0 1.7-2.5 2-2.5 3.5M12 17h.01"/></symbol>
+    <symbol id="i-download" viewBox="0 0 24 24"><path d="M12 4v12M7 11l5 5 5-5"/><path d="M4 20h16"/></symbol>
+    <symbol id="i-settings" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></symbol>
+  </defs>
+</svg>
+
+<a class="skip-link" href="#content">Skip to the guide</a>
+
+<header class="topbar help-top">
+  <a class="brand" href="./" aria-label="Email Scheduler – back to the app">
+    <span class="brand-mark"><svg class="i"><use href="#i-mail"/></svg></span>
+    <span><span class="brand-name">Email Scheduler</span><span class="brand-sub">How it works</span></span>
+  </a>
+  <a class="btn ghost sm" href="./"><svg class="i"><use href="#i-arrow-left"/></svg> Back to app</a>
 </header>
 
-<main class="help">
-  <div class="card">
-    <h1>How it works</h1>
-    <p>Write an email or WhatsApp message, choose who gets it and when, and the server sends it at that time. Your browser can be closed. The server does the sending.</p>
-  </div>
-
-  <div class="card" id="android">
-    <h2>📱 Android app</h2>
-    <p>Install the app on your Android phone (not from Play Store – directly):</p>
-    <p style="margin:12px 0"><a class="btn primary" href="download/email-scheduler.apk" download>⬇ Download Email Scheduler v1.0.1 (APK, 1.2 MB)</a></p>
+<div class="help-shell">
+  <!-- Table of contents: sticky column on desktop, chip bar on mobile -->
+  <nav class="toc" aria-label="On this page">
+    <p class="toc-title">On this page</p>
     <ol>
-      <li>Already installed an older version? <b>Uninstall it first</b> (long-press the icon → Uninstall). Your templates and history are kept.</li>
-      <li>Open this page on your phone and tap <b>Download</b>.</li>
-      <li>Open the downloaded file. If Android asks, allow <b>Install unknown apps</b> for your browser / Files app.</li>
-      <li>Tap <b>Install</b>. If Play Protect warns about an unknown app, tap <b>More details → Install anyway</b> (it's your own app, not from the Play Store).</li>
-      <li>Open <b>Email Scheduler</b> from your home screen and log in.</li>
+      <li><a href="#start"><span class="n">1</span>Getting started</a></li>
+      <li><a href="#compose"><span class="n">2</span>Compose &amp; schedule</a></li>
+      <li><a href="#templates"><span class="n">3</span>Templates &amp; lists</a></li>
+      <li><a href="#track"><span class="n">4</span>Scheduled &amp; history</a></li>
+      <li><a href="#whatsapp"><span class="n">5</span>WhatsApp</a></li>
+      <li><a href="#jobs"><span class="n">6</span>Job finder</a></li>
+      <li><a href="#invite"><span class="n">7</span>Invite friends</a></li>
+      <li><a href="#account"><span class="n">8</span>Account &amp; app</a></li>
+      <li><a href="#admin"><span class="n">9</span>Super admin</a></li>
+      <li><a href="#faq"><span class="n">10</span>FAQ &amp; fixes</a></li>
     </ol>
-    <div class="tip">Updates to the website show up in the app automatically – no need to reinstall.</div>
-  </div>
+  </nav>
 
-  <div class="card">
-    <h2><span class="n">1</span> Log in</h2>
-    <p>Use the username and password you were given. You stay logged in for 7 days on that device. After 10 wrong attempts, login is blocked for 15 minutes.</p>
-  </div>
+  <main id="content" class="help-main">
+    <!-- Intro -->
+    <section class="hero" aria-labelledby="pageTitle">
+      <div class="hero-text">
+        <p class="eyebrow">User guide</p>
+        <h1 id="pageTitle">How Email Scheduler works</h1>
+        <p>Write an email or WhatsApp message, choose who gets it and when, and the server sends it for you. You can close the browser – the sending happens on the server.</p>
+      </div>
+      <ul class="hero-flow" aria-label="The basic flow">
+        <li><svg class="i"><use href="#i-user"/></svg>Create account</li>
+        <li><svg class="i"><use href="#i-settings"/></svg>Set up email</li>
+        <li><svg class="i"><use href="#i-text"/></svg>Write message</li>
+        <li><svg class="i"><use href="#i-calendar"/></svg>Schedule</li>
+      </ul>
+    </section>
 
-  <div class="card">
-    <h2><span class="n">2</span> Choose Email or WhatsApp</h2>
-    <p>Use the switch at the top of the form.</p>
-    <ul>
-      <li><b>Email</b>: To, CC, BCC, subject, message and attachments.</li>
-      <li><b>WhatsApp</b>: first click <b>Show QR code</b>. On your phone, open WhatsApp → <b>Linked devices</b> → <b>Link a device</b>, and scan the code. Messages are then sent from your number.</li>
-    </ul>
-    <div class="warn">WhatsApp linking is not an official WhatsApp feature. Sending to many people who don't have your number saved can get the number banned. That is why the app sends at most 30 a day by default, one every 20–45 seconds.</div>
-  </div>
+    <!-- 1. Getting started -->
+    <section class="hsec" id="start" aria-labelledby="h-start">
+      <header class="hsec-head">
+        <span class="hsec-icon"><svg class="i"><use href="#i-zap"/></svg></span>
+        <div><p class="hsec-num">Step 1</p><h2 id="h-start">Getting started</h2></div>
+      </header>
+      <p class="lede">You need an invite to join. After that, connect a mail account once and you are ready to send.</p>
 
-  <div class="card">
-    <h2><span class="n">3</span> Add recipients</h2>
-    <ul>
-      <li>Type an email (or number) and press <b>Enter</b>, comma or space. It becomes a "chip".</li>
-      <li>Paste a whole list at once, or use <b>Import CSV</b> to pick up every address in a file.</li>
-      <li><b>Duplicates are skipped automatically</b>, even across To / CC / BCC.</li>
-      <li><span style="color:var(--err)">Red chip</span> = invalid address. <span style="color:var(--warn)">Yellow chip</span> = likely typo (e.g. <code>gmial.com</code>): click it to fix.</li>
-      <li>For more than 50 people, <b>Send separately</b> is switched on. Everyone gets their own copy and nobody sees the other addresses. CC/BCC get one copy only.</li>
-    </ul>
-  </div>
+      <h3>Create your account</h3>
+      <ol class="steps">
+        <li><b>Open the invite link</b> a friend sent you. The sign-up page opens with the invite code already filled in and shows who invited you.</li>
+        <li><b>Enter your name, email and a password.</b> The password needs at least 8 characters with an uppercase letter, a lowercase letter, a number and a special character.</li>
+        <li>Tap <span class="ui">Create account</span>. You stay logged in on that device for 7 days.</li>
+      </ol>
 
-  <div class="card">
-    <h2><span class="n">4</span> Write the message: your own, or with the template</h2>
-    <p><b>Writing it yourself:</b> type the subject and message in the form. That's all. The template is optional.</p>
-    <p style="margin-top:8px"><b>Using the job application template:</b> open <b>Job application template</b>, then fill in your name, job role, experience and skills. Company, notice period, qualification, phone and LinkedIn are optional. Pick a tone and click <b>Generate message</b>. The subject and message are filled in, and you can still edit them before sending. It works for any field: QA, developer, sales, HR, accounts and more. Your details are remembered on this device.</p>
-    <table>
-      <tr><th>Tone</th><th>Best for</th></tr>
-      <tr><td>Formal</td><td>HR emails and company career addresses</td></tr>
-      <tr><td>Friendly</td><td>Recruiters and people you've spoken to before</td></tr>
-      <tr><td>Short</td><td>Quick follow-ups, 3–4 lines</td></tr>
-    </table>
-    <div class="tip">Attach your resume as a PDF. The app reminds you if you forget.</div>
-  </div>
+      <h3>Set up your email (Email configuration)</h3>
+      <p>The first time you log in, <span class="ui"><svg class="i"><use href="#i-mail"/></svg>Email configuration</span> opens by itself. You can open it again any time from your name (top right) → <b>Email configuration</b>.</p>
+      <div class="callout tip">
+        <svg class="i"><use href="#i-check"/></svg>
+        <div><b>Recommended: Brevo (free, 300 emails a day).</b> It works on our live server through <b>port 2525</b>. Click the <span class="ui">Brevo</span> quick-fill button and the host and port are filled in for you.</div>
+      </div>
+      <div class="callout warn">
+        <svg class="i"><use href="#i-alert"/></svg>
+        <div><b>Gmail, Outlook and Zoho SMTP do not work on the live server.</b> The hosting company blocks the ports they need (465 and 587), so the connection simply fails. Use Brevo, or another provider that offers port 2525.</div>
+      </div>
 
-  <div class="card">
-    <h2><span class="n">5</span> Attachments</h2>
-    <p>Click or drag files into the box. Up to 10 files and 10 MB in total. <code>.exe</code>, <code>.bat</code>, <code>.js</code> and similar files are blocked because email providers reject them.</p>
-  </div>
+      <ol class="steps">
+        <li><b>Create a free Brevo account</b> at brevo.com and confirm your email.</li>
+        <li><b>Verify your sender address in Brevo</b> – the address people will see in "From". In Brevo go to <span class="path">Settings <svg class="i"><use href="#i-chevron"/></svg> Senders, Domains &amp; Dedicated IPs <svg class="i"><use href="#i-chevron"/></svg> Senders</span> and add it.</li>
+        <li><b>Get your SMTP key.</b> In Brevo, open the menu under your name (top right) → <span class="path">SMTP &amp; API <svg class="i"><use href="#i-chevron"/></svg> SMTP tab <svg class="i"><use href="#i-chevron"/></svg> Generate a new SMTP key</span>. Copy the key straight away – Brevo shows it only once. The same page shows your <b>SMTP login</b>.</li>
+        <li><b>Fill in the form in the app</b> (see the table below), then tap <span class="ui"><svg class="i"><use href="#i-server"/></svg>Test connection</span>.</li>
+        <li>Tap <span class="ui"><svg class="i"><use href="#i-send"/></svg>Send test email</span>. A test message goes to your own account email – check that it arrived (look in Spam too).</li>
+        <li>Tap <span class="ui primary">Save</span>. The yellow "Set up your email" banner disappears.</li>
+      </ol>
 
-  <div class="card">
-    <h2><span class="n">6</span> Choose when</h2>
-    <ul>
-      <li><b>Schedule</b>: pick a date and time, or use a quick button (In 1 hour, Tomorrow 10:00 AM…). Times use your device's time zone.</li>
-      <li><b>Send now</b>: sends right away.</li>
-      <li><b>Repeat</b>: every day, every weekday (Mon–Fri) or every week, with an optional end date. After each send the next one is scheduled automatically.</li>
-    </ul>
-    <p style="margin-top:8px">Example: to send to 5 people at 10:00 and 10 other people at 12:00, schedule two separate messages. Each one goes at its own time.</p>
-  </div>
+      <div class="table-wrap">
+        <table class="facts">
+          <caption class="sr-only">Brevo settings for the Email configuration form</caption>
+          <thead><tr><th scope="col">Field in the app</th><th scope="col">What to enter for Brevo</th></tr></thead>
+          <tbody>
+            <tr><td>SMTP Host</td><td><code>smtp-relay.brevo.com</code></td></tr>
+            <tr><td>Port</td><td><code>2525</code> (Security: Auto)</td></tr>
+            <tr><td>SMTP Username</td><td>Your Brevo SMTP login (shown on the SMTP page)</td></tr>
+            <tr><td>SMTP Password</td><td>The SMTP key you generated – not your Brevo password</td></tr>
+            <tr><td>Office E-mail</td><td>The sender address you verified in Brevo</td></tr>
+            <tr><td>Sender name</td><td>Your name, as people should see it</td></tr>
+            <tr><td>Daily limit</td><td><code>300</code> on Brevo's free plan (you can set 1–2000)</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <p class="note-line"><svg class="i"><use href="#i-lock"/></svg><span>Your SMTP password is stored encrypted. If the admin allowed it for you, you can instead pick <b>"configure default email address"</b> to send through the shared account – no set-up needed.</span></p>
+    </section>
 
-  <div class="card">
-    <h2><span class="n">7</span> Track, stop and review</h2>
-    <ul>
-      <li>The right-hand list shows every message: <b>Scheduled</b>, <b>Sending</b> (with progress, e.g. 230/500), <b>Sent</b>, <b>Failed</b>, <b>Cancelled</b>.</li>
-      <li><b>Cancel</b> stops a scheduled message. For a repeating message, this also stops the series.</li>
-      <li><b>Stop</b> stops a bulk send that is running, before the next recipient.</li>
-      <li><b>Stop all</b> cancels everything scheduled and stops everything that is sending.</li>
-      <li><b>Use again</b> copies recipients, subject and message back into the form.</li>
-      <li><b>History</b> lists every recipient: who got what, when, and whether it worked. You can search it and <b>Download CSV</b>.</li>
-    </ul>
-  </div>
+    <!-- 2. Compose -->
+    <section class="hsec" id="compose" aria-labelledby="h-compose">
+      <header class="hsec-head">
+        <span class="hsec-icon"><svg class="i"><use href="#i-send"/></svg></span>
+        <div><p class="hsec-num">Step 2</p><h2 id="h-compose">Compose &amp; schedule an email</h2></div>
+      </header>
+      <p class="lede">Everything happens in the <b>New message</b> card. Keep the switch on <span class="ui"><svg class="i"><use href="#i-mail"/></svg>Email</span>.</p>
 
-  <div class="card">
-    <h2><span class="n">8</span> Limits to know</h2>
-    <table>
-      <tr><th>What</th><th>Limit</th></tr>
-      <tr><td>Emails per day (free Brevo plan)</td><td>300</td></tr>
-      <tr><td>WhatsApp messages per day</td><td>30 (default)</td></tr>
-      <tr><td>Recipients in one message</td><td>1,000</td></tr>
-      <tr><td>Attachments</td><td>10 files, 10 MB total</td></tr>
-    </table>
-    <div class="warn">The free server can restart now and then. History stays in your browser, but check the <b>Scheduled</b> tab after a restart and re-schedule anything missing.</div>
-  </div>
-</main>
+      <ol class="steps">
+        <li><b>Add recipients in To, CC and BCC.</b> Type an address and press Enter, comma or space – it becomes a chip. You can paste a whole list, or use <span class="ui"><svg class="i"><use href="#i-upload"/></svg>Import CSV</span> to pick up every address in a file.</li>
+        <li><b>Check the chips.</b> Duplicates are removed automatically, even across To / CC / BCC. A <span class="chip-demo bad">red chip</span> is an invalid address; a <span class="chip-demo typo">yellow chip</span> is a likely typo (for example <code>gmial.com</code>) – click it to fix.</li>
+        <li><b>Write the subject</b> (up to 255 characters) <b>and the message.</b> Plain text is the default. Tick <span class="ui"><svg class="i"><use href="#i-code"/></svg>HTML</span> only if your message is HTML code.</li>
+        <li><b>Add attachments</b> by clicking or dragging files into the box.</li>
+        <li><b>Choose when:</b> <span class="ui"><svg class="i"><use href="#i-zap"/></svg>Send now</span>, or <span class="ui"><svg class="i"><use href="#i-calendar"/></svg>Schedule</span> and pick a date and time (or a quick button like <i>Tomorrow 10:00 AM</i>). Times use your device's time zone.</li>
+        <li><b>Repeat if you need it:</b> every day, every weekday (Mon–Fri) or every week, with an optional end date.</li>
+        <li>Read the summary line under the form, then tap <span class="ui primary">Schedule email</span> (or <span class="ui primary">Send now</span>).</li>
+      </ol>
+
+      <div class="grid-cards">
+        <div class="mini">
+          <h3><svg class="i"><use href="#i-clip"/></svg>Attachment limits</h3>
+          <p>Up to <b>10 files</b> and <b>10 MB in total</b>. Files like <code>.exe</code>, <code>.bat</code>, <code>.js</code>, <code>.apk</code>, <code>.msi</code> are blocked because email providers reject them.</p>
+        </div>
+        <div class="mini">
+          <h3><svg class="i"><use href="#i-users"/></svg>Send separately to each recipient</h3>
+          <p>Turn this on for bulk mail: every To address gets <b>its own copy</b> and nobody sees the others. CC and BCC get <b>one copy only</b> (with the first email). Above 50 recipients it is switched on for you. Max 1,000 recipients per message.</p>
+        </div>
+        <div class="mini">
+          <h3><svg class="i"><use href="#i-mail"/></svg>Daily email limit</h3>
+          <p>The <span class="ui"><svg class="i"><use href="#i-mail"/></svg>left today</span> counter at the top shows how many you can still send. Every To, CC and BCC address counts as one. If you go over, the rest <b>waits and continues tomorrow automatically</b>. The count resets at midnight (India time).</p>
+        </div>
+        <div class="mini">
+          <h3><svg class="i"><use href="#i-check"/></svg>Drafts are saved</h3>
+          <p>While you type, the form is saved in this browser (<i>Draft saved</i>), so a refresh doesn't lose it. <b>Attachments are not saved</b> – add them again after a refresh. <span class="ui"><svg class="i"><use href="#i-refresh"/></svg>Reset</span> clears the form.</p>
+        </div>
+      </div>
+      <div class="callout info">
+        <svg class="i"><use href="#i-info"/></svg>
+        <div><b>Example:</b> to send to 5 people at 10:00 and 10 other people at 12:00, schedule two separate messages. Each goes at its own time.</div>
+      </div>
+    </section>
+
+    <!-- 3. Templates -->
+    <section class="hsec" id="templates" aria-labelledby="h-templates">
+      <header class="hsec-head">
+        <span class="hsec-icon"><svg class="i"><use href="#i-copy"/></svg></span>
+        <div><p class="hsec-num">Step 3</p><h2 id="h-templates">Templates &amp; saved lists</h2></div>
+      </header>
+      <p class="lede">Save a list of addresses with its subject and message once, and fill the form with it in one tap next time.</p>
+
+      <h3>Saved templates</h3>
+      <ol class="steps">
+        <li>Fill in To / CC / BCC, subject and message, then tap <span class="ui">Save as template</span> and give it a name.</li>
+        <li>Next time, choose it in <span class="ui">Saved templates…</span> and tap <span class="ui">Use</span>.</li>
+        <li>Tap <span class="ui">Manage</span> to create, search, edit (one address per line), or delete templates. You can also store your job application details with a template.</li>
+      </ol>
+
+      <h3>Job application template</h3>
+      <ol class="steps">
+        <li>Open <span class="ui"><svg class="i"><use href="#i-zap"/></svg>Job application template</span> at the top of the form.</li>
+        <li>Fill in your name, job role, experience and key skills. Notice period, current company, qualification, phone and LinkedIn are optional.</li>
+        <li>Pick a tone – <b>Formal</b> (HR and career addresses), <b>Friendly</b> (recruiters you know) or <b>Short</b> (quick, 4–5 lines) – and tap <span class="ui primary">Generate message</span>.</li>
+        <li>The subject and message are filled in. Edit anything you like, attach your resume, and schedule.</li>
+      </ol>
+      <div class="callout tip">
+        <svg class="i"><use href="#i-check"/></svg>
+        <div>The template is optional – you can always just write your own subject and message. Your details are remembered on this device.</div>
+      </div>
+    </section>
+
+    <!-- 4. Track -->
+    <section class="hsec" id="track" aria-labelledby="h-track">
+      <header class="hsec-head">
+        <span class="hsec-icon"><svg class="i"><use href="#i-inbox"/></svg></span>
+        <div><p class="hsec-num">Step 4</p><h2 id="h-track">Scheduled &amp; sent, History, Stop</h2></div>
+      </header>
+      <p class="lede">The <b>Scheduled &amp; sent</b> card lists every message, with tabs for All, Scheduled, Sent, Failed and Cancelled. It refreshes by itself.</p>
+
+      <div class="table-wrap">
+        <table class="facts">
+          <caption class="sr-only">Buttons in the Scheduled and sent list</caption>
+          <thead><tr><th scope="col">Button</th><th scope="col">What it does</th></tr></thead>
+          <tbody>
+            <tr><td><span class="ui danger"><svg class="i"><use href="#i-x"/></svg>Cancel</span></td><td>Cancels a scheduled message. For a repeating message, cancelling the next one stops the series.</td></tr>
+            <tr><td><span class="ui danger"><svg class="i"><use href="#i-stop"/></svg>Stop</span></td><td>Stops a bulk send that is running, before the next recipient. You see progress like 230/500 while it sends.</td></tr>
+            <tr><td><span class="ui"><svg class="i"><use href="#i-copy"/></svg>Use again</span></td><td>Copies recipients, subject and message back into the form.</td></tr>
+            <tr><td><span class="ui"><svg class="i"><use href="#i-trash"/></svg>Remove</span></td><td>Removes a finished message from the list.</td></tr>
+            <tr><td><span class="ui danger"><svg class="i"><use href="#i-stop"/></svg>Stop all</span></td><td>Cancels everything scheduled and stops everything that is sending right now.</td></tr>
+            <tr><td><span class="ui"><svg class="i"><use href="#i-clock"/></svg>History</span></td><td>Every email and WhatsApp per recipient: who got what, when, and whether it worked. Search, filter by channel or status, and <b>Download CSV</b>.</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <div class="callout info">
+        <svg class="i"><use href="#i-info"/></svg>
+        <div>History is also kept in your browser, so the record stays even if the server restarts. If the server restarts in the middle of a bulk send, it continues where it stopped and never sends twice.</div>
+      </div>
+    </section>
+
+    <!-- 5. WhatsApp -->
+    <section class="hsec" id="whatsapp" aria-labelledby="h-whatsapp">
+      <header class="hsec-head">
+        <span class="hsec-icon wa"><svg class="i"><use href="#i-wa"/></svg></span>
+        <div><p class="hsec-num">Step 5</p><h2 id="h-whatsapp">WhatsApp messages</h2></div>
+      </header>
+      <p class="lede">Send WhatsApp messages (with attachments) from your own number. Switch the form to <span class="ui"><svg class="i"><use href="#i-wa"/></svg>WhatsApp</span> and link your phone once.</p>
+
+      <div class="grid-cards two">
+        <div class="mini">
+          <h3><svg class="i"><use href="#i-qr"/></svg>On a computer: scan a QR code</h3>
+          <ol class="steps compact">
+            <li>Choose <span class="ui">Scan QR code</span> and tap <span class="ui wa">Show QR code</span>.</li>
+            <li>On your phone open WhatsApp → <b>⋮ / Settings → Linked devices</b>.</li>
+            <li>Tap <b>Link a device</b> and scan the code on screen.</li>
+          </ol>
+        </div>
+        <div class="mini">
+          <h3><svg class="i"><use href="#i-phone"/></svg>On the same phone: pairing code</h3>
+          <ol class="steps compact">
+            <li>Choose <span class="ui">Link with phone number</span>, enter your number with country code and tap <span class="ui wa">Get code</span>.</li>
+            <li>In WhatsApp go to <b>Linked devices → Link a device → Link with phone number instead</b>.</li>
+            <li>Type the code. It works for a few minutes – tap <b>New code</b> if it expires.</li>
+          </ol>
+        </div>
+      </div>
+
+      <ol class="steps">
+        <li>When it says <b>WhatsApp connected</b>, add numbers. 10-digit numbers get +91 automatically; use +country code for other countries. Up to 100 numbers per message.</li>
+        <li>Write the message (up to 4,000 characters), add attachments if needed, choose when, and schedule.</li>
+      </ol>
+
+      <div class="callout warn">
+        <svg class="i"><use href="#i-alert"/></svg>
+        <div><b>Protect your number.</b> This app links to WhatsApp the same way WhatsApp Web does, but it is not an official WhatsApp service. Sending to many people who don't have your number saved can get your number <b>banned by WhatsApp</b>. That is why messages go one by one with a random <b>20–45 second gap</b>, and at most <b>30 per day</b>. Anything over the limit continues the next day.</div>
+      </div>
+    </section>
+
+    <!-- 6. Job finder -->
+    <section class="hsec" id="jobs" aria-labelledby="h-jobs">
+      <header class="hsec-head">
+        <span class="hsec-icon"><svg class="i"><use href="#i-briefcase"/></svg></span>
+        <div><p class="hsec-num">Step 6</p><h2 id="h-jobs">Job finder</h2></div>
+      </header>
+      <p class="lede">Job finder reads the job-alert emails that portals send to your Gmail, scores each job against your profile, and tells you when HR replies.</p>
+
+      <h3>Set it up (Job finder → Setup)</h3>
+      <ol class="steps">
+        <li><b>Turn on job alerts</b> on Naukri, LinkedIn, Indeed, Foundit (or any portal) for the roles you want, sent to your Gmail.</li>
+        <li><b>Create a Gmail App Password</b>: Google Account → Security → 2-Step Verification → <a href="https://myaccount.google.com/apppasswords" target="_blank" rel="noopener">App passwords</a>. It has 16 letters. Also make sure <b>IMAP is on</b> in Gmail settings (Forwarding and POP/IMAP).</li>
+        <li>Enter your Gmail address and App Password, then tap <span class="ui"><svg class="i"><use href="#i-server"/></svg>Test Gmail connection</span>.</li>
+        <li><b>Upload your resume (PDF)</b> – the app picks out your skills and fills in <i>Roles &amp; skills you want</i>. Edit the list freely. The resume file itself is not stored.</li>
+        <li>Add preferred cities, words to hide (e.g. "night shift"), your experience, and whether remote is fine.</li>
+        <li>Choose the <b>daily summary</b> time and how to get it (WhatsApp to yourself, email to yourself, or off). Switch on <b>Find jobs automatically</b> and tap <span class="ui primary">Save</span>.</li>
+      </ol>
+
+      <h3>Use the job list</h3>
+      <ul class="ticks">
+        <li><b>Match score (0–100%) with reasons</b>, such as "Title matches: qa engineer", "In your city", "Remote", "Experience fits". Tick <b>Strong matches only</b> to see 70%+ jobs. Jobs that look like paid or fake offers are flagged.</li>
+        <li><span class="ui primary"><svg class="i"><use href="#i-external"/></svg>Open &amp; apply</span> opens the job on the portal; afterwards the app asks "Did you apply?".</li>
+        <li><span class="ui"><svg class="i"><use href="#i-check"/></svg>Mark applied</span> moves it to Applied. <span class="ui">Ignore</span> hides it (you can restore it later).</li>
+        <li><span class="ui"><svg class="i"><use href="#i-mail"/></svg>Email HR</span> fills the subject in the compose form – add the HR address, attach your resume and schedule.</li>
+        <li><b>Reply detection:</b> when someone replies to an application you sent from this app, the job shows as <b>Replied</b> and you get a message.</li>
+        <li>Gmail is checked <b>every hour</b>; tap <span class="ui primary"><svg class="i"><use href="#i-refresh"/></svg>Check now</span> to check straight away. The daily summary lists new jobs, strong matches, emails sent and replies.</li>
+      </ul>
+      <div class="callout tip">
+        <svg class="i"><use href="#i-shield"/></svg>
+        <div><b>Your privacy:</b> the app reads your Gmail <b>read-only</b> – it only looks at job alerts and replies, and never marks mail as read, moves or deletes anything. Your App Password is stored encrypted. You can remove the App Password in your Google account at any time.</div>
+      </div>
+    </section>
+
+    <!-- 7. Invite -->
+    <section class="hsec" id="invite" aria-labelledby="h-invite">
+      <header class="hsec-head">
+        <span class="hsec-icon"><svg class="i"><use href="#i-users"/></svg></span>
+        <div><p class="hsec-num">Step 7</p><h2 id="h-invite">Invite friends</h2></div>
+      </header>
+      <p class="lede">Everyone has a personal invite link. People who join with it can invite others too, so the app grows as a chain of trusted people.</p>
+      <ol class="steps">
+        <li>Open your name (top right) → <span class="ui"><svg class="i"><use href="#i-users"/></svg>Invite friends</span>.</li>
+        <li>Tap <span class="ui primary"><svg class="i"><use href="#i-copy"/></svg>Copy</span>, <span class="ui wa"><svg class="i"><use href="#i-wa"/></svg>Share on WhatsApp</span> or <span class="ui">Copy message</span>, and send it to someone you trust.</li>
+        <li>Below the link you see <b>People who joined with your link</b>. The admin can see who invited whom.</li>
+      </ol>
+      <div class="callout info">
+        <svg class="i"><use href="#i-info"/></svg>
+        <div>Only share your link with people you know – you are the person they were "invited by". A link stops working if its owner's account is deactivated.</div>
+      </div>
+    </section>
+
+    <!-- 8. Account -->
+    <section class="hsec" id="account" aria-labelledby="h-account">
+      <header class="hsec-head">
+        <span class="hsec-icon"><svg class="i"><use href="#i-lock"/></svg></span>
+        <div><p class="hsec-num">Step 8</p><h2 id="h-account">Account, password &amp; the app</h2></div>
+      </header>
+
+      <div class="grid-cards">
+        <div class="mini">
+          <h3><svg class="i"><use href="#i-key"/></svg>Change password</h3>
+          <p>Your name → <b>Change password</b>. Enter the current password and the new one twice. You stay signed in on this device; other devices need the new password.</p>
+        </div>
+        <div class="mini">
+          <h3><svg class="i"><use href="#i-help"/></svg>Forgot password?</h3>
+          <p><b>Forgot password?</b> on the login page emails you a reset link valid for <b>30 minutes</b>.</p>
+        </div>
+        <div class="mini">
+          <h3><svg class="i"><use href="#i-refresh"/></svg>Update prompt on mobile</h3>
+          <p>On a phone or the installed app, a <b>New version available</b> card appears when there is an update. Tap <b>Update now</b> (your drafts are kept) or <b>Later</b>. On a computer, just refresh the page.</p>
+        </div>
+        <div class="mini">
+          <h3><svg class="i"><use href="#i-lock"/></svg>Sign-in safety</h3>
+          <p>After 10 wrong password attempts, sign-in is blocked for 15 minutes. Use <b>Log out</b> in the menu on shared devices.</p>
+        </div>
+      </div>
+
+      <h3 id="android">Android app</h3>
+      <p>Install the app on your Android phone directly (it is not on the Play Store):</p>
+      <p class="dl-row"><a class="btn primary" href="download/email-scheduler.apk" download><svg class="i"><use href="#i-download"/></svg> Download the Android app (APK, 1.2 MB)</a></p>
+      <ol class="steps">
+        <li>Already have an older version installed? <b>Uninstall it first</b> (long-press the icon → Uninstall). Your templates and history are kept.</li>
+        <li>Open this page on your phone and tap <b>Download</b>, then open the downloaded file.</li>
+        <li>If Android asks, allow <b>Install unknown apps</b> for your browser or Files app. If Play Protect warns, tap <b>More details → Install anyway</b>.</li>
+        <li>Open <b>Email Scheduler</b> from your home screen and log in. Later updates arrive through the update prompt – no need to reinstall.</li>
+      </ol>
+    </section>
+
+    <!-- 9. Admin -->
+    <section class="hsec" id="admin" aria-labelledby="h-admin">
+      <header class="hsec-head">
+        <span class="hsec-icon dark"><svg class="i"><use href="#i-shield"/></svg></span>
+        <div><p class="hsec-num">Step 9 · super admin only</p><h2 id="h-admin">Admin panel</h2></div>
+      </header>
+      <p class="lede">Only the super admin sees <b>Admin panel</b> in the account menu. Other users can skip this part.</p>
+      <ol class="steps">
+        <li><b>Find a user:</b> search by name or email, filter All / Active / Inactive, and move through pages with <b>Prev</b> / <b>Next</b>. Each row shows who invited them, join date, last login, email set-up, active jobs and emails sent today.</li>
+        <li><b>Activate / deactivate</b> with the Status switch. A deactivated user cannot log in; a bulk send that is running stops before the next recipient, and scheduled messages wait until the user is active again.</li>
+        <li><b>Shared email:</b> switch it on to let a user send through the shared default email account (they then choose "default email address" in Email configuration).</li>
+        <li><b>Delete</b> is only possible after deactivating. It removes the user's scheduled messages, templates, settings, Job finder data and WhatsApp link, and cannot be undone.</li>
+      </ol>
+      <div class="callout warn">
+        <svg class="i"><use href="#i-key"/></svg>
+        <div><b>Forgot the admin password?</b> Change the <code>APP_PASSWORD</code> setting on the server (hosting dashboard → Environment) and let the server restart. Then log in with the new <code>APP_PASSWORD</code> – a password changed earlier inside the app stops working. The admin can never see other users' passwords.</div>
+      </div>
+    </section>
+
+    <!-- 10. FAQ -->
+    <section class="hsec" id="faq" aria-labelledby="h-faq">
+      <header class="hsec-head">
+        <span class="hsec-icon"><svg class="i"><use href="#i-help"/></svg></span>
+        <div><p class="hsec-num">Step 10</p><h2 id="h-faq">FAQ &amp; troubleshooting</h2></div>
+      </header>
+      <div class="faq">
+        <details open>
+          <summary>My emails are "Sent" but people don't receive them</summary>
+          <ul class="ticks">
+            <li>Ask them to check <b>Spam / Junk</b> and the Promotions tab.</li>
+            <li>Make sure the "From" address is <b>verified as a sender in Brevo</b> (Settings → Senders). Unverified senders are often dropped.</li>
+            <li>Use <b>Send test email</b> in Email configuration and check <b>History</b> for errors per recipient.</li>
+          </ul>
+        </details>
+        <details>
+          <summary>Test connection fails or times out</summary>
+          <p>On the live server Gmail, Outlook and Zoho SMTP will not connect (ports 465 and 587 are blocked by the host). Switch to Brevo with port <b>2525</b>, and check that the password is the Brevo <b>SMTP key</b>, not your Brevo login password.</p>
+        </details>
+        <details>
+          <summary>Job finder says "Could not reach Gmail"</summary>
+          <p>This is a temporary network problem – the app tries again on the next hourly check, or tap <b>Check now</b> later. If it says <b>Gmail login failed</b> instead, use a 16-letter App Password (not your normal password) and make sure IMAP is on in Gmail settings.</p>
+        </details>
+        <details>
+          <summary>WhatsApp shows "not connected" or got disconnected</summary>
+          <p>Link it again with the QR code or pairing code (step 5). Scheduled WhatsApp messages wait and retry every minute until it is linked. If you removed the device in WhatsApp → Linked devices, you must link again.</p>
+        </details>
+        <details>
+          <summary>"Daily limit reached" – when can I send again?</summary>
+          <p>Nothing is lost: the remaining messages continue automatically. The email counter resets at <b>midnight India time (IST)</b>. The WhatsApp counter (30 a day) resets once a day as well.</p>
+        </details>
+        <details>
+          <summary>I refreshed and my attachments are gone</summary>
+          <p>The draft keeps recipients, subject and message, but files can't be saved in the browser. Add the attachments again before scheduling.</p>
+        </details>
+      </div>
+    </section>
+
+    <footer class="help-foot">
+      <a class="btn primary" href="./"><svg class="i"><use href="#i-arrow-left"/></svg> Back to app</a>
+      <span class="muted small">Still stuck? Ask the person who invited you, or the admin.</span>
+    </footer>
+  </main>
+</div>
+
 </body>
 </html>

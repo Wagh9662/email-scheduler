@@ -8,9 +8,14 @@ const router = express.Router();
 
 router.get('/status', (req, res) => res.json(wa.getStatus(req.user.id)));
 
-router.post('/connect', limits.waLink, async (req, res) => {
-  await wa.start(req.user.id);
-  res.json(wa.getStatus(req.user.id));
+// Express 4 does not catch errors of async handlers, so they are passed on to the error handler by hand.
+router.post('/connect', limits.waLink, async (req, res, next) => {
+  try {
+    await wa.start(req.user.id);
+    res.json(wa.getStatus(req.user.id));
+  } catch (error) {
+    next(error);
+  }
 });
 
 router.post('/pair', limits.waLink, async (req, res) => {
@@ -21,9 +26,13 @@ router.post('/pair', limits.waLink, async (req, res) => {
   }
 });
 
-router.post('/logout', async (req, res) => {
-  await wa.logout(req.user.id);
-  res.json(wa.getStatus(req.user.id));
+router.post('/logout', async (req, res, next) => {
+  try {
+    await wa.logout(req.user.id);
+    res.json(wa.getStatus(req.user.id));
+  } catch (error) {
+    next(error);
+  }
 });
 
 module.exports = router;

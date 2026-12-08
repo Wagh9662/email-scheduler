@@ -49,25 +49,48 @@
 
   // ---------- modals: one helper for every popup ----------
   // Close by [data-close] buttons, a click on the backdrop or Escape. `beforeClose` may return false to keep it open.
+  // Focus moves into the popup, Tab stays inside it, and focus goes back to the opener on close.
+  // The page behind is locked (class on <html>, so it also works where <body> is not the scroller).
   const openModals = [];
+  const FOCUSABLE = 'a[href], button:not([disabled]), input:not([disabled]):not([type=hidden]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
+  const focusables = (root) => [...root.querySelectorAll(FOCUSABLE)].filter((el) => el.offsetParent !== null || el === document.activeElement);
   function openModal(modal, { beforeClose } = {}) {
     if (!modal || openModals.some((entry) => entry.modal === modal)) return;
-    openModals.push({ modal, beforeClose });
+    openModals.push({ modal, beforeClose, opener: document.activeElement });
     modal.classList.remove('hidden');
-    document.body.style.overflow = 'hidden';
-    const first = modal.querySelector('input:not([readonly]):not([type=hidden]), select, textarea');
-    if (first) setTimeout(() => first.focus(), 30);
+    document.documentElement.classList.add('modal-open');
+    const first = modal.querySelector('input:not([readonly]):not([type=hidden]):not([type=file]):not([type=checkbox]):not([type=radio]), select, textarea');
+    setTimeout(() => {
+      if (modal.contains(document.activeElement)) return;
+      // Phones: don't pop the keyboard up over the popup straight away – focus the card itself.
+      const card = modal.querySelector('.modal-card') || modal;
+      if (!card.hasAttribute('tabindex')) card.setAttribute('tabindex', '-1');
+      const target = first && !window.matchMedia('(hover: none)').matches ? first : card;
+      target.focus({ preventScroll: true });
+    }, 30);
   }
   function closeModal(modal, force = false) {
     const index = openModals.findIndex((entry) => entry.modal === modal);
     if (index === -1) return true;
-    const { beforeClose } = openModals[index];
+    const { beforeClose, opener } = openModals[index];
     if (!force && beforeClose && beforeClose() === false) return false;
     openModals.splice(index, 1);
     modal.classList.add('hidden');
-    if (!openModals.length) document.body.style.overflow = '';
+    if (!openModals.length) document.documentElement.classList.remove('modal-open');
+    if (opener && typeof opener.focus === 'function' && document.contains(opener) && opener.offsetParent !== null) opener.focus({ preventScroll: true });
     return true;
   }
+  document.addEventListener('keydown', (event) => {
+    const top = openModals[openModals.length - 1];
+    if (event.key !== 'Tab' || !top) return;
+    const items = focusables(top.modal);
+    if (!items.length) return;
+    const first = items[0];
+    const last = items[items.length - 1];
+    if (!top.modal.contains(document.activeElement)) { event.preventDefault(); first.focus(); }
+    else if (event.shiftKey && document.activeElement === first) { event.preventDefault(); last.focus(); }
+    else if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first.focus(); }
+  });
   // Logout or an expired session: close everything, without "discard changes?" prompts.
   function closeAllModals() {
     [...openModals].reverse().forEach((entry) => closeModal(entry.modal, true));
@@ -87,11 +110,13 @@
     const field = document.getElementById(`f-${name}`);
     if (!field) return;
     field.classList.toggle('has-error', !!message);
+    field.querySelectorAll('input, select, textarea').forEach((input) => (message ? input.setAttribute('aria-invalid', 'true') : input.removeAttribute('aria-invalid')));
     const msg = field.querySelector('.field-msg');
     if (msg) { msg.textContent = message || ''; msg.className = 'field-msg' + (message ? ' err' : ''); }
   }
   function clearFieldErrors(root) {
     root.querySelectorAll('.has-error').forEach((field) => field.classList.remove('has-error'));
+    root.querySelectorAll('[aria-invalid]').forEach((input) => input.removeAttribute('aria-invalid'));
     root.querySelectorAll('.field-msg.err').forEach((msg) => { msg.textContent = ''; msg.className = 'field-msg'; });
   }
   function showFormMessage(el, text, type = 'err') {

@@ -64,8 +64,10 @@ router.delete('/users/:id', async (req, res, next) => {
     if (!user) return res.status(404).json({ error: 'User not found.' });
     if (user.active !== false) return res.status(409).json({ error: 'Deactivate this user first, then delete.' });
     const userJobs = db.find(db.C.JOBS, (job) => job.userId === user.id);
+    // Running sends are asked to stop, then every job goes (running ones too: the scheduler drops a job whose
+    // owner no longer exists instead of saving it back), and their attachment files are released.
     await jobsSvc.stopJobs(userJobs);
-    await jobsSvc.deleteJobs(userJobs.filter((job) => job.status !== 'sending'));
+    await jobsSvc.deleteJobs(userJobs);
     await db.delMany(db.C.TEMPLATES, db.find(db.C.TEMPLATES, (template) => template.userId === user.id).map((template) => template.id));
     await db.del(db.C.USER_SETTINGS, user.id);
     await jobfinder.forgetUser(user.id);
@@ -79,6 +81,6 @@ router.delete('/users/:id', async (req, res, next) => {
 });
 
 // Server health for the admin (memory, event-loop delay, recovered jobs).
-router.get('/health', (req, res) => res.json(watchdog.health()));
+router.get('/health', (req, res) => res.json({ ...watchdog.health(), sessionSecretOk: auth.SESSION_SECRET_OK }));
 
 module.exports = router;

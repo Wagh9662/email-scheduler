@@ -14,7 +14,9 @@ const runningUsers = new Set();
 const runningJobs = new Set();
 let runningCount = 0;
 
-const persist = (job) => db.put(db.C.JOBS, job);
+// A job whose owner was deleted while it was sending is dropped instead of saved, so it cannot come back
+// as an ownerless job that waits forever.
+const persist = (job) => (auth.getUser(job.userId) ? db.put(db.C.JOBS, job) : db.del(db.C.JOBS, job.id));
 // Our own Message-ID: <es.JOBID.INDEX.RANDOM@sender-domain>. A reply carries it in In-Reply-To,
 // which lets the Job finder tell which application got an answer.
 function messageIdFor(job, index, from) {
@@ -131,7 +133,7 @@ async function sendOneByOne(job, ctx) {
       job.failedList.push({ email: isWa ? '+' + recipient : recipient, error: e.message });
     }
     job.done = i + 1;
-    if (job.done % (isWa ? 1 : 10) === 0) await persist(job); // a restart continues, it never resends
+    await persist(job); // after every recipient, so a restart continues where it stopped and never resends
     if (job.done < job.to.length) await waitOrStop(job, isWa ? wa.randomDelay() : config.SEND_DELAY_MS);
   }
   job.status = job.failedList.length === job.to.length ? 'failed' : 'sent';
@@ -195,7 +197,11 @@ function tick() {
 
 async function start() {
   // The server stopped while something was sending: continue where it left off.
-  for (const j of db.find(db.C.JOBS, (x) => x.status === 'sending')) { j.status = 'pending'; await persist(j); }
+  // Unfinished jobs of accounts that no longer exist would wait forever: remove them and their files.
+  await jobsSvc.deleteJobs(db.find(db.C.JOBS, (job) => jobsSvc.ACTIVE.includes(job.status) && !auth.getUser(job.userId)));
+  const interrupted = db.find(db.C.JOBS, (job) => job.status === 'sending');
+  for (const job of interrupted) job.status = 'pending';
+  await db.putMany(db.C.JOBS, interrupted); // one database call for all of them
   setInterval(tick, config.CHECK_EVERY_MS);
   tick();
 }

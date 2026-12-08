@@ -3,6 +3,7 @@ const express = require('express');
 const crypto = require('crypto');
 const config = require('../config');
 const db = require('../db');
+const documents = require('../services/documents');
 const { isValidEmail, parseList, short, str } = require('../lib/validate');
 
 const router = express.Router();
@@ -28,14 +29,21 @@ function cleanTemplate(input, index, userId, existingIds) {
   const invalid = [...to, ...cc, ...bcc].filter((email) => !isValidEmail(email));
   if (invalid.length) throw new Error(`"${name}": invalid email ${short(invalid, 3)}`);
   if (to.length + cc.length + bcc.length > config.MAX_RECIPIENTS) throw new Error(`"${name}": more than ${config.MAX_RECIPIENTS} recipients.`);
+  // Saved documents to attach when the template is used: only the user's own (max 3). Ids of documents
+  // deleted meanwhile are dropped quietly; another user's id is refused.
+  const docIds = documents.parseIds(input.documentIds);
+  if (!docIds) throw new Error(`"${name}": invalid document list.`);
+  const chosenDocs = documents.ownedDocuments(userId, docIds.filter((id) => db.get(db.C.DOCUMENTS, id)));
+  if (chosenDocs.error) throw new Error(`"${name}": ${chosenDocs.error.error}`);
   const requestedId = typeof input.id === 'string' && /^[\w-]{1,40}$/.test(input.id) ? input.id : null;
   return {
     // Keep the id only if it is already this user's template (an id from another account is never reused).
     id: requestedId && existingIds.has(requestedId) ? requestedId : crypto.randomUUID(),
     userId, name, to, cc, bcc,
     subject: str(input.subject, config.MAX_SUBJECT).replace(/[\r\n]+/g, ' '),
-    body: str(input.body, 20000),
+    body: str(input.body, config.MAX_BODY_CHARS), // same limit as a message
     job: cleanJob(input.job),
+    documentIds: chosenDocs.docs.map((doc) => doc.id),
     updatedAt: new Date(Date.parse(input.updatedAt) || Date.now()).toISOString(),
   };
 }

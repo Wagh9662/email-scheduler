@@ -1,0 +1,26 @@
+[
+  {
+    "name": "indeed",
+    "from": "donotreply@jobalert.indeed.com",
+    "subject": "QA Engineer at Acme Testing Pvt Ltd. 2 more jobs",
+    "html": "<html><body><p>3 new jobs match your saved job alert</p><table><tr><td><a href=\"https://in.indeed.com/rc/clk/dl?jk=aaa111&from=ja&tk=x\">QA Engineer</a></td></tr><tr><td>Acme Testing Pvt Ltd</td></tr><tr><td>Mumbai, Maharashtra</td></tr><tr><td>₹30,000 - ₹45,000 a month</td></tr><tr><td><span>Easily apply</span></td></tr><tr><td>Just posted</td></tr><tr><td>Send CV to hr@acme.example</td></tr><tr><td><a href=\"https://in.indeed.com/rc/clk/dl?jk=aaa111&from=ja2\">View job</a></td></tr></table><table><tr><td><a href=\"https://in.indeed.com/rc/clk/dl?jk=bbb222&from=ja\">Mechanical Engineer</a></td></tr><tr><td>Gear Works</td></tr><tr><td>Pune, Maharashtra</td></tr><tr><td>Just posted</td></tr><tr><td>Questions? Write to alerts@indeed.com or noreply@gearworks.example</td></tr></table><table><tr><td><a href=\"https://in.indeed.com/rc/clk/dl?jk=ccc333&from=ja\">Data Entry work from home earn daily</a></td></tr><tr><td>Quick Cash Services</td></tr><tr><td>Surat, Gujarat</td></tr></table><p><a href=\"https://in.indeed.com/alerts/manage\">Manage alerts</a></p></body></html>"
+  },
+  {
+    "name": "linkedin",
+    "from": "jobalerts-noreply@linkedin.com",
+    "subject": "Beta Soft Software Test Engineer and 1 other job",
+    "html": "<html><body><p>Hi there, these jobs match your alert.</p><table><tr><td><a href=\"https://www.linkedin.com/comm/jobs/view/1001/?trackingId=abc&trk=eml\"><table><tr><td>Software Test Engineer</td></tr><tr><td>Beta Soft · Pune, Maharashtra, India (Hybrid)</td></tr><tr><td>Easy Apply</td></tr></table></a></td></tr></table><table><tr><td><a href=\"https://www.linkedin.com/comm/jobs/view/1002/?trackingId=def\"><table><tr><td>QA Engineer</td></tr><tr><td>Acme Testing Pvt Ltd · Mumbai (On-site)</td></tr><tr><td>Actively recruiting</td></tr></table></a></td></tr></table><a href=\"https://www.linkedin.com/comm/jobs/search?keywords=qa\">See all jobs</a></body></html>"
+  },
+  {
+    "name": "naukri",
+    "from": "naukrialerts@naukri.com",
+    "subject": "New job - Automation Tester | More jobs matching your alert",
+    "html": "<html><body><p>Jobs matching your job alert</p><div><a href=\"https://www.naukri.com/jd/job-listings-automation-tester-gamma-tech-mumbai-2-to-5-years-081226000001?src=alert&xid=1\"><div>Automation Tester</div><div>Gamma Tech</div><div>4.1</div><div>Mumbai</div><div>5-8 Lacs PA</div></a></div><div><a href=\"https://www.naukri.com/jd/job-listings-voice-process-executive-call-co-noida-0-to-2-years-081226000002?src=alert\"><div>Voice Process Executive</div><div>Call Co</div><div>Noida</div></a></div><p>Are these jobs relevant? <a href=\"https://tr.naukri.com/yes\">Yes</a> <a href=\"https://tr.naukri.com/no\">No</a></p></body></html>"
+  },
+  {
+    "name": "foundit",
+    "from": "alerts@foundit.in",
+    "subject": "1 new job for you",
+    "html": "<html><body><table><tr><td><a href=\"https://www.foundit.in/job/qa-analyst-delta-corp-bengaluru-123456?utm_source=alert\">QA Analyst</a><div>Delta Corp</div><div>Bengaluru</div><a href=\"mailto:Careers@Delta.example?subject=QA%20Analyst\">Email HR</a></td></tr></table><p><a href=\"https://www.foundit.in/settings/alerts/manage\">Manage alerts</a> · <a href=\"https://www.foundit.in/unsubscribe\">Unsubscribe</a></p></body></html>"
+  }
+]

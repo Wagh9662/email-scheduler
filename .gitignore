@@ -6,3 +6,6 @@ data/
 android-app/
 public/download/*.apk
 android-app-v2/
+
+# Real alert emails used by the parser tests (personal data, never committed)
+tests/fixtures/private/

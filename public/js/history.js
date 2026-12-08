@@ -18,6 +18,9 @@
     try { localStorage.setItem(KEY, JSON.stringify(h)); } catch { /* storage full: keep in memory */ }
   }
   let history = load();
+  // Signed out: drop the rows from memory; they are read again (for whoever signs in) on next use.
+  document.addEventListener('es:logout', () => { history = null; });
+  const getHistory = () => (history || (history = load()));
 
   // Turn a job into per-recipient rows.
   function rowsFor(j) {
@@ -54,6 +57,7 @@
   }
 
   document.addEventListener('jobs:loaded', (e) => {
+    getHistory();
     let changed = false;
     for (const j of e.detail || []) {
       for (const row of rowsFor(j)) {
@@ -70,34 +74,35 @@
     const q = $('#histSearch').value.trim().toLowerCase();
     const ch = $('#histChannel').value;
     const st = $('#histStatus').value;
-    return Object.values(history)
+    return Object.values(getHistory())
       .filter((r) => (!ch || r.channel === ch) && (!st || r.status === st) &&
         (!q || (r.to + ' ' + r.subject).toLowerCase().includes(q)))
       .sort((a, b) => Date.parse(b.at) - Date.parse(a.at));
   }
   function render() {
-    const all = Object.values(history);
-    const rows = filtered();
+    const all = Object.values(getHistory());
+    const list = filtered();
     const count = (s) => all.filter((r) => r.status === s).length;
     $('#histStats').innerHTML =
       `<span class="badge sent">${count('sent')} sent</span> <span class="badge failed">${count('failed')} failed</span>` +
       (count('cancelled') ? ` <span class="badge cancelled">${count('cancelled')} cancelled</span>` : '') +
       ` <span class="muted small">· ${new Set(all.filter((r) => r.status === 'sent').map((r) => r.to)).size} unique recipients</span>`;
-    const shown = rows.slice(0, 500);
+    const shown = list.slice(0, 500);
     $('#histBody').innerHTML = shown.length ? shown.map((r) => `
       <tr>
-        <td class="nowrap">${esc(fmt(r.at))}</td>
-        <td>${r.channel === 'WhatsApp' ? '<span class="chan whatsapp"><svg class="i"><use href="#i-wa"/></svg></span>' : '<span class="chan email"><svg class="i"><use href="#i-mail"/></svg></span>'}</td>
-        <td class="break">${esc(r.to)}${r.type !== 'To' ? ` <span class="muted small">(${r.type})</span>` : ''}</td>
-        <td class="break">${esc(r.subject)}</td>
-        <td><span class="badge ${r.status}" ${r.error ? `data-tip="${esc(r.error)}"` : ''}>${r.status}</span></td>
-      </tr>`).join('') : `<tr><td colspan="5" class="empty">No records${$('#histSearch').value ? ' match your search' : ' yet'}.</td></tr>`;
-    $('#histMore').textContent = rows.length > 500 ? `Showing the latest 500 of ${rows.length}. Download CSV for all.` : `${rows.length} record${rows.length === 1 ? '' : 's'}`;
+        <td class="nowrap h-date">${esc(fmt(r.at))}</td>
+        <td class="h-chan">${r.channel === 'WhatsApp' ? '<span class="chan whatsapp"><svg class="i"><use href="#i-wa"/></svg></span>' : '<span class="chan email"><svg class="i"><use href="#i-mail"/></svg></span>'}</td>
+        <td class="break h-to">${esc(r.to)}${r.type !== 'To' ? ` <span class="muted small">(${esc(r.type)})</span>` : ''}</td>
+        <td class="break h-subj">${esc(r.subject)}</td>
+        <td class="h-status"><span class="badge ${esc(r.status)}" ${r.error ? `data-tip="${esc(r.error)}"` : ''}>${esc(r.status)}</span></td>
+      </tr>`).join('') : `<tr class="empty-row"><td colspan="5" class="empty">${window.UI.icon('clock')}No records${$('#histSearch').value ? ' match your search' : ' yet'}.</td></tr>`;
+    $('#histMore').textContent = list.length > 500 ? `Showing the latest 500 of ${list.length}. Download CSV for all.` : `${list.length} record${list.length === 1 ? '' : 's'}`;
   }
 
   function csv() {
     const rows = filtered();
-    const cell = (v) => `"${String(v ?? '').replace(/"/g, '""')}"`;
+    // Cells starting with = + - @ would run as formulas in Excel: prefix them with a quote.
+    const cell = (v) => { const text = String(v ?? ''); return `"${(/^[=+@-]/.test(text) ? "'" + text : text).replace(/"/g, '""')}"`; };
     const lines = [['Date', 'Channel', 'Type', 'Recipient', 'Subject', 'Status', 'Error', 'Attachments'].map(cell).join(',')]
       .concat(rows.map((r) => [new Date(r.at).toLocaleString(), r.channel, r.type, r.to, r.subject, r.status, r.error, r.attachments].map(cell).join(',')));
     const blob = new Blob(['﻿' + lines.join('\r\n')], { type: 'text/csv;charset=utf-8' });
@@ -113,7 +118,9 @@
   const modal = $('#histModal');
   $('#historyBtn').addEventListener('click', () => { render(); window.UI.openModal(modal); });
   $('#histClose').setAttribute('data-close', '');
-  ['histSearch', 'histChannel', 'histStatus'].forEach((id) => $('#' + id).addEventListener('input', render));
+  const renderSoon = window.UI.debounce(render, 200);
+  $('#histSearch').addEventListener('input', renderSoon);
+  ['histChannel', 'histStatus'].forEach((id) => $('#' + id).addEventListener('change', render));
   $('#histCsv').addEventListener('click', csv);
   $('#histClear').addEventListener('click', () => {
     if (!confirm('Delete the saved history in this browser? (Download the CSV first if you want to keep it.)')) return;

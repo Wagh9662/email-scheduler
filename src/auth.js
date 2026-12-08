@@ -9,6 +9,15 @@ const APP_PASSWORD = process.env.APP_PASSWORD || '';
 // Fingerprint of APP_PASSWORD: a password the admin changed in the app is used only while APP_PASSWORD stays the same,
 // so changing APP_PASSWORD on the server is how the admin password gets reset.
 const ENV_PASSWORD_MARK = crypto.createHash('sha256').update(`admin-password:${APP_PASSWORD}`).digest('hex');
+// Live, sign-in tokens and saved SMTP passwords depend on a real secret: the fallback below is derived from
+// APP_USER / APP_PASSWORD, which are weaker and may be shared. We warn loudly (and the admin health page shows it)
+// instead of refusing to start: changing the secret on a running site would log everyone out and make saved
+// SMTP passwords unreadable, so a missing secret must be fixed deliberately, never by an automatic outage.
+const MIN_SECRET_LENGTH = 32;
+const SESSION_SECRET_OK = String(process.env.SESSION_SECRET || '').length >= MIN_SECRET_LENGTH;
+if (config.IS_PROD && !SESSION_SECRET_OK) {
+  console.error(`WARNING: SESSION_SECRET is missing or shorter than ${MIN_SECRET_LENGTH} characters. Set a long random value (Render → Environment) during a quiet time: it will sign everyone out and saved SMTP passwords must be entered again.`);
+}
 const SECRET = process.env.SESSION_SECRET || crypto.createHash('sha256').update(`es:${APP_USER}:${APP_PASSWORD}`).digest('hex');
 const ADMIN_ID = 'admin';
 
@@ -177,7 +186,48 @@ async function changeOwnPassword(user, currentPassword, newPassword) {
   record.passHash = hashPassword(newPassword);
   if (user.id === ADMIN_ID) record.passwordSetFor = ENV_PASSWORD_MARK;
   record.passwordChangedAt = new Date().toISOString(); // older sign-in tokens stop working
+  clearResetFields(record); // a reset link asked for earlier must not undo this change
   await db.put(db.C.USERS, record);
+}
+
+// ---------- forgot password (regular users only; the admin resets by changing APP_PASSWORD) ----------
+// The link carries a random token; only its sha256 is stored, so a database leak cannot be turned into a reset.
+const RESET_TOKEN_MINUTES = 30;
+const RESET_TOKEN_SHAPE = /^[A-Za-z0-9_-]{43}$/; // 32 random bytes in base64url
+const hashResetToken = (token) => crypto.createHash('sha256').update(String(token)).digest('hex');
+function clearResetFields(record) {
+  delete record.resetHash;
+  delete record.resetExpiresAt;
+}
+
+// Returns { user, token } when a reset email should be sent, otherwise null. Callers must answer the same either
+// way, so nobody can find out which emails have an account.
+async function createPasswordReset(email) {
+  const cleanEmail = normalizeEmail(email);
+  if (!isValidEmail(cleanEmail) || cleanEmail === APP_USER.toLowerCase()) return null;
+  const user = findByEmail(cleanEmail);
+  if (!user || user.active === false) return null;
+  const token = crypto.randomBytes(32).toString('base64url');
+  user.resetHash = hashResetToken(token); // a newer request replaces the older link
+  user.resetExpiresAt = new Date(Date.now() + RESET_TOKEN_MINUTES * 60000).toISOString();
+  await db.put(db.C.USERS, user);
+  return { user, token };
+}
+
+// Sets a new password from a reset link. The link works once; the new password signs out every other device.
+async function resetPassword(token, newPassword) {
+  const invalid = new Error('This reset link is invalid or has expired. Ask for a new one.');
+  if (!RESET_TOKEN_SHAPE.test(String(token || ''))) throw invalid;
+  const wanted = hashResetToken(token);
+  const user = db.find(db.C.USERS, (record) => record.id !== ADMIN_ID && record.resetHash === wanted)[0];
+  if (!user || user.active === false || !(Date.parse(user.resetExpiresAt || '') > Date.now())) throw invalid;
+  checkPasswordStrength(newPassword); // before using up the link, so a weak password can simply be retried
+  user.passHash = hashPassword(newPassword);
+  user.passwordChangedAt = new Date().toISOString();
+  user.lastLoginAt = user.passwordChangedAt;
+  clearResetFields(user);
+  await db.put(db.C.USERS, user);
+  return user;
 }
 
 // Admin list: only regular users (never the admin), with search and pagination.
@@ -217,7 +267,8 @@ function userFromToken(token) {
 }
 
 module.exports = {
-  ADMIN_ID, APP_USER, PASSWORD_RULES, sameText, encrypt, decrypt,
+  ADMIN_ID, APP_USER, PASSWORD_RULES, SESSION_SECRET_OK, sameText, encrypt, decrypt,
   getUser, publicUser, login, register, changeOwnPassword, listUsers, makeToken, userFromToken,
   inviteCodeFor, findInviter, invitedBy, nameOf, cleanInviteCode,
+  RESET_TOKEN_MINUTES, createPasswordReset, resetPassword,
 };

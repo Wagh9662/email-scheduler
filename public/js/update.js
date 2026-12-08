@@ -36,7 +36,7 @@
     shownFor = version;
     const box = document.createElement('div');
     box.className = 'update-prompt';
-    box.setAttribute('role', 'alertdialog');
+    box.setAttribute('role', 'status');
     box.setAttribute('aria-labelledby', 'updateTitle');
     box.innerHTML = `
       <div class="update-icon" aria-hidden="true"><svg class="i"><use href="#i-refresh"/></svg></div>

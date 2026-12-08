@@ -15,15 +15,24 @@
   const USER_SCOPED_KEYS = ['es_history_v1', 'es_draft_v1', 'es_saved_templates_v1', 'es_from', 'es_job_profile', 'es_wa_phone'];
 
   // ================= API =================
+  let session = 0; // bumped on logout: answers to older requests are dropped
   async function api(path, opts = {}) {
     const headers = { ...(opts.headers || {}) };
     if (token) headers.Authorization = 'Bearer ' + token;
+    const started = session;
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 30000);
     let res;
     try {
-      res = await fetch(API + path, { ...opts, headers });
-    } catch {
-      throw new Error('Cannot reach the server. Check your internet connection.');
+      res = await fetch(API + path, { ...opts, headers, signal: controller.signal });
+    } catch (err) {
+      throw new Error(err && err.name === 'AbortError'
+        ? 'The server is waking up or slow. Please try again in a moment.'
+        : 'Cannot reach the server. Check your internet connection.');
+    } finally {
+      clearTimeout(timer);
     }
+    if (started !== session) throw new Error('Signed out.');
     let data = null;
     try { data = await res.json(); } catch { /* not json */ }
     if (res.status === 401 && !PUBLIC_PATHS.includes(path)) {
@@ -89,7 +98,8 @@
   function toast(msg, type = 'ok', ms = 4500) {
     const el = document.createElement('div');
     el.className = 'toast ' + type;
-    el.innerHTML = icon(type === 'ok' ? 'check' : type === 'warn' ? 'alert' : 'alert') + `<div>${esc(msg)}</div>`;
+    if (type === 'err') el.setAttribute('role', 'alert');
+    el.innerHTML = icon(type === 'ok' ? 'check' : type === 'warn' ? 'info' : 'alert') + `<div>${esc(msg)}</div>`;
     $('#toasts').appendChild(el);
     setTimeout(() => el.remove(), ms);
   }
@@ -102,12 +112,18 @@
   }
   function logout() {
     setToken('');
+    session += 1;
     me = null;
     clearInterval(waTimer);
+    jobs = []; jobsKey = ''; usage = null; wa = { status: 'disconnected' }; waRenderKey = ''; pair = null;
+    $('#jobs').innerHTML = '';
+    $('#tabs').innerHTML = '';
+    document.dispatchEvent(new CustomEvent('es:logout'));
     showLogin();
   }
   function showLogin() {
     window.UI.closeAllModals();
+    switchAuthTab('login'); // after a sign-up, logging out should not land on "Create account" again
     $('#appView').classList.add('hidden');
     $('#loginView').classList.remove('hidden');
     $('#lgPass').value = '';
@@ -115,7 +131,11 @@
   }
   function switchAuthTab(tab) {
     const isRegister = tab === 'register' && cfg.registrationOpen;
-    $$('[data-auth-tab]').forEach((button) => button.classList.toggle('active', button.dataset.authTab === (isRegister ? 'register' : 'login')));
+    $$('[data-auth-tab]').forEach((button) => {
+      const on = button.dataset.authTab === (isRegister ? 'register' : 'login');
+      button.classList.toggle('active', on);
+      button.setAttribute('aria-pressed', String(on));
+    });
     $('#loginForm').classList.toggle('hidden', isRegister);
     $('#registerForm').classList.toggle('hidden', !isRegister);
     $('#authSubtitle').textContent = isRegister ? 'Create your account with the invite code you received.' : 'Log in to schedule and send emails.';
@@ -174,9 +194,11 @@
       started = true;
       setInterval(() => { if (token && !document.hidden) loadJobs(); }, 10000);
       setInterval(updateWhenPreview, 30000);
+      document.addEventListener('visibilitychange', () => { if (token && !document.hidden) loadJobs(); });
     }
     loadJobs();
     checkSmtp();
+    if (channel === 'whatsapp') setChannel('whatsapp');
   }
   $('#loginForm').addEventListener('submit', async (e) => {
     e.preventDefault();
@@ -202,7 +224,7 @@
     if (ok) {
       sessionStorage.removeItem(INVITE_KEY);
       $('#rgInvitedBy').classList.add('hidden');
-      ['#rgPass', '#rgPass2', '#rgInvite'].forEach((selector) => { $(selector).value = ''; });
+      ['#rgName', '#rgEmail', '#rgPass', '#rgPass2', '#rgInvite'].forEach((selector) => { $(selector).value = ''; });
       refreshRegisterRules();
     }
   });
@@ -384,7 +406,9 @@
     e.target.value = '';
     if (!file) return;
     if (file.size > 5 * 1024 * 1024) { toast('That file is too large (max 5 MB).', 'err'); return; }
-    const found = extractEmails(await file.text()).filter((x) => x.includes('@'));
+    let text;
+    try { text = await file.text(); } catch { toast(`Could not read ${file.name}.`, 'err'); return; }
+    const found = extractEmails(text).filter((x) => x.includes('@'));
     if (!found.length) { toast(`No email addresses found in ${file.name}.`, 'warn'); return; }
     const r = addEmails('to', found);
     toast(`${file.name}: ${r.added} added${r.dups ? `, ${r.dups} duplicates skipped` : ''}${r.bad ? `, ${r.bad} need fixing` : ''}.`, r.bad ? 'warn' : 'ok');
@@ -395,7 +419,9 @@
     e.target.value = '';
     if (!file) return;
     if (file.size > 5 * 1024 * 1024) { toast('That file is too large (max 5 MB).', 'err'); return; }
-    const found = (await file.text()).match(/\+?\d[\d\s\-().]{8,}\d/g) || [];
+    let text;
+    try { text = await file.text(); } catch { toast(`Could not read ${file.name}.`, 'err'); return; }
+    const found = text.match(/\+?\d[\d\s\-().]{8,}\d/g) || [];
     if (!found.length) { toast(`No phone numbers found in ${file.name}.`, 'warn'); return; }
     const r = addEmails('phones', found.map((s) => s.trim()));
     toast(`${file.name}: ${r.added} numbers added${r.dups ? `, ${r.dups} duplicates skipped` : ''}${r.bad ? `, ${r.bad} invalid` : ''}.`, r.bad ? 'warn' : 'ok');
@@ -406,7 +432,7 @@
   let waTimer = null;
   function setChannel(ch) {
     channel = ch;
-    $$('[data-channel]').forEach((b) => b.classList.toggle('active', b.dataset.channel === ch));
+    $$('[data-channel]').forEach((b) => { b.classList.toggle('active', b.dataset.channel === ch); b.setAttribute('aria-pressed', String(b.dataset.channel === ch)); });
     $('#emailOnly').classList.toggle('hidden', ch !== 'email');
     $('#waOnly').classList.toggle('hidden', ch !== 'whatsapp');
     $('#htmlToggle').classList.toggle('hidden', ch !== 'email');
@@ -414,13 +440,28 @@
     setMode(mode);
     updateSummary();
     clearInterval(waTimer);
-    if (ch === 'whatsapp') { loadWaStatus(); waTimer = setInterval(loadWaStatus, 3000); }
+    if (ch === 'whatsapp') { loadWaStatus(); waTimer = setInterval(pollWa, 3000); }
+  }
+  // Every 3 s while linking, every 30 s once linked; never while the tab is hidden or a request is running.
+  let waBusy = false;
+  let waLastPoll = 0;
+  function pollWa() {
+    if (document.hidden || waBusy || !token) return;
+    if (wa.status === 'connected' && Date.now() - waLastPoll < 30000) return;
+    loadWaStatus();
   }
   $$('[data-channel]').forEach((b) => b.addEventListener('click', () => setChannel(b.dataset.channel)));
 
   let wa = { status: 'disconnected' };
+  let waRequest = 0;
   async function loadWaStatus() {
-    try { wa = await api('/api/wa/status'); } catch (e) { wa = { status: 'error', error: e.message }; }
+    const id = ++waRequest;
+    waBusy = true;
+    waLastPoll = Date.now();
+    let next;
+    try { next = await api('/api/wa/status'); } catch (e) { next = { status: 'error', error: e.message }; } finally { if (id === waRequest) waBusy = false; }
+    if (id !== waRequest || !token) return; // a newer answer is on its way, or signed out
+    wa = next;
     renderWa();
   }
   // Linking method: scan a QR (app open on a computer) or a pairing code (app open on the same phone as WhatsApp).
@@ -440,7 +481,7 @@
     if (linked) {
       pair = null;
       el.innerHTML = `<div class="grow"><h4 class="wa-ok">${icon('check')} WhatsApp connected</h4>
-        <p>Sending from <b>+${esc(wa.me ? wa.me.id : '')}</b>${wa.me && wa.me.name ? ' (' + esc(wa.me.name) + ')' : ''} · ${wa.sentToday}/${wa.dailyLimit} sent today</p></div>
+        <p>Sending from <b>+${esc(wa.me ? wa.me.id : '')}</b>${wa.me && wa.me.name ? ' (' + esc(wa.me.name) + ')' : ''} · ${Number(wa.sentToday) || 0}/${Number(wa.dailyLimit) || 0} sent today</p></div>
         <button type="button" class="btn ghost sm danger-btn" id="waLogout" data-tip="Unlink this WhatsApp from the tool">${icon('logout')} Disconnect</button>`;
       return;
     }
@@ -450,8 +491,8 @@
       </div>`;
     let inner;
     if (waMethod === 'qr') {
-      if (wa.status === 'qr' && wa.qr) {
-        inner = `<div class="wa-state-row"><img class="wa-qr" src="${wa.qr}" alt="WhatsApp QR code" />
+      if (wa.status === 'qr' && /^data:image\//.test(String(wa.qr || ''))) {
+        inner = `<div class="wa-state-row"><img class="wa-qr" src="${esc(wa.qr)}" alt="WhatsApp QR code" />
           <div class="grow"><h4>${icon('qr')} Scan to link WhatsApp</h4>
           <ol><li>Open WhatsApp on your phone</li><li>Tap <b>⋮ / Settings → Linked devices</b></li><li>Tap <b>Link a device</b> and scan this code</li></ol>
           <p style="margin-top:6px">The code refreshes automatically. On the same phone? Use <b>Link with phone number</b>.</p></div></div>`;
@@ -510,10 +551,11 @@
       return;
     }
     if (e.target.closest('#waCopyCode') && pair) {
-      try { await navigator.clipboard.writeText(pair.code.replace('-', '')); toast('Code copied.'); } catch { toast('Copy failed – type the code manually.', 'warn'); }
+      try { await navigator.clipboard.writeText(pair.code.replace(/-/g, '')); toast('Code copied.'); } catch { toast('Copy failed – type the code manually.', 'warn'); }
       return;
     }
     if (e.target.closest('#waConnect')) {
+      e.target.closest('#waConnect').disabled = true;
       wa = { status: 'connecting' }; renderWa();
       try { wa = await api('/api/wa/connect', { method: 'POST' }); renderWa(); } catch (er) { toast(er.message, 'err'); }
     }
@@ -589,7 +631,7 @@
   function renderFiles() {
     $('#fileList').innerHTML = files.map((f, i) => `
       <li>${icon('file')}<span class="name" data-tip="${esc(f.name)}">${esc(f.name)}</span><span class="size">${fmtSize(f.size)}</span>
-      <button type="button" class="icon-btn" style="width:28px;height:28px" data-file="${i}" data-tip="Remove file" data-tip-pos="left">${icon('x')}</button></li>`).join('');
+      <button type="button" class="icon-btn xs" data-file="${i}" data-tip="Remove file" data-tip-pos="left">${icon('x')}</button></li>`).join('');
     scheduleDraftSave();
     $('#files-count').textContent = files.length ? `${files.length} file${files.length > 1 ? 's' : ''} · ${fmtSize(totalSize())} / ${cfg.maxTotalMB} MB` : '';
     updateSummary();
@@ -673,7 +715,7 @@
   $$('.seg[data-mode]').forEach((b) => b.addEventListener('click', () => setMode(b.dataset.mode)));
   function setMode(m) {
     mode = m;
-    $$('.seg[data-mode]').forEach((s) => s.classList.toggle('active', s.dataset.mode === m));
+    $$('.seg[data-mode]').forEach((s) => { s.classList.toggle('active', s.dataset.mode === m); s.setAttribute('aria-selected', String(s.dataset.mode === m)); });
     $('#laterBox').classList.toggle('hidden', m !== 'later');
     const what = channel === 'whatsapp' ? 'WhatsApp' : 'email';
     $('#submitBtn').innerHTML = m === 'now' ? `${icon('send')} <span>Send ${what} now</span>` : `${icon('calendar')} <span>Schedule ${what}</span>`;
@@ -923,15 +965,20 @@
   const STATUS_ICON = { pending: 'clock', sending: 'send', sent: 'check', failed: 'alert', cancelled: 'x' };
   const TABS = [['all', 'All'], ['pending', 'Scheduled'], ['sent', 'Sent'], ['failed', 'Failed'], ['cancelled', 'Cancelled']];
 
+  let jobsRequest = 0;
+  let jobsKey = ''; // what is on screen now; the 10 s refresh skips the redraw when nothing changed
   async function loadJobs(spin) {
     if (spin) { const b = $('#refreshBtn'); b.classList.remove('spin'); void b.offsetWidth; b.classList.add('spin'); }
+    const id = ++jobsRequest;
     try {
-      jobs = await api('/api/emails');
+      const list = await api('/api/emails');
+      if (id !== jobsRequest) return; // an older request answered late
+      jobs = list;
       document.dispatchEvent(new CustomEvent('jobs:loaded', { detail: jobs }));
       loadUsage();
       renderJobs();
     } catch (err) {
-      if (!jobs.length) $('#jobs').innerHTML = `<div class="empty">${icon('alert')}${esc(err.message)}</div>`;
+      if (id === jobsRequest && !jobs.length && token) $('#jobs').innerHTML = `<div class="empty">${icon('alert')}${esc(err.message)}</div>`;
     }
   }
   $('#refreshBtn').addEventListener('click', () => loadJobs(true));
@@ -953,8 +1000,12 @@
     return j.status === t;
   }
   function renderJobs() {
+    // "in 1 h 5 min" texts change every minute, so the minute is part of the key.
+    const key = JSON.stringify([filter, Math.floor(Date.now() / 60000), jobs]);
+    if (key === jobsKey) return;
+    jobsKey = key;
     $('#tabs').innerHTML = TABS.map(([k, label]) =>
-      `<button type="button" class="tab ${filter === k ? 'active' : ''}" data-tab="${k}">${label}<span class="n">${jobs.filter((j) => inTab(j, k)).length}</span></button>`).join('');
+      `<button type="button" class="tab ${filter === k ? 'active' : ''}" data-tab="${k}" aria-pressed="${filter === k}">${label}<span class="n">${jobs.filter((j) => inTab(j, k)).length}</span></button>`).join('');
     const rank = (j) => (j.status === 'sending' ? 0 : j.status === 'pending' ? 1 : 2);
     const list = jobs.filter((j) => inTab(j, filter)).sort((a, b) =>
       rank(a) - rank(b) || (rank(a) < 2 ? Date.parse(a.sendAt) - Date.parse(b.sendAt)
@@ -978,14 +1029,16 @@
     else if (j.status === 'pending') when = `Sends ${fmtDate(j.sendAt)} · ${fmtRel(Date.parse(j.sendAt) - now)}`;
     else if (j.status === 'sending') when = 'Sending now…';
     else when = `Was set for ${fmtDate(j.sendAt)}`;
-    const statusLabel = j.status === 'pending' ? 'scheduled' : j.status;
+    const statusLabel = j.status === 'pending' ? 'scheduled' : String(j.status || '');
+    const status = esc(j.status);
+    const id = esc(j.id);
     const isWa = j.channel === 'whatsapp';
     const toList = isWa ? j.to.map((p) => '+' + p) : j.to;
     return `
-    <div class="job ${j.status}">
+    <div class="job ${status}">
       <div class="job-head">
-        <div class="job-subj"><span class="chan ${isWa ? 'whatsapp' : 'email'}" data-tip="${isWa ? 'WhatsApp' : 'Email'}">${icon(isWa ? 'wa' : 'mail')}</span>${esc(j.subject)}${j.repeat && j.repeat !== 'none' ? `<span class="repeat-tag" data-tip="${esc(REPEAT_LABEL[j.repeat] || '')}${j.repeatUntil ? ' until ' + esc(new Date(j.repeatUntil).toLocaleDateString()) : ''} · cancel the scheduled one to stop">${icon('refresh')}${esc(REPEAT_LABEL[j.repeat] || '')} · #${j.occurrence || 1}</span>` : ''}</div>
-        <span class="badge ${j.status}">${icon(STATUS_ICON[j.status] || 'info')}${statusLabel}</span>
+        <div class="job-subj"><span class="chan ${isWa ? 'whatsapp' : 'email'}" data-tip="${isWa ? 'WhatsApp' : 'Email'}">${icon(isWa ? 'wa' : 'mail')}</span>${esc(j.subject)}${j.repeat && j.repeat !== 'none' ? `<span class="repeat-tag" data-tip="${esc(REPEAT_LABEL[j.repeat] || '')}${j.repeatUntil ? ' until ' + esc(new Date(j.repeatUntil).toLocaleDateString()) : ''} · cancel the scheduled one to stop">${icon('refresh')}${esc(REPEAT_LABEL[j.repeat] || '')} · #${Number(j.occurrence) || 1}</span>` : ''}</div>
+        <span class="badge ${status}">${icon(STATUS_ICON[j.status] || 'info')}${esc(statusLabel)}</span>
       </div>
       <div class="job-row" data-tip="${esc(toList.slice(0, 30).join(', ') + (toList.length > 30 ? ' …' : ''))}">${icon(isWa ? 'phone' : 'users')}<span>To: ${people(toList)}${!isWa && j.separate && total > 1 ? ' · <i>separately</i>' : ''}</span></div>
       ${j.cc.length ? `<div class="job-row">${icon('user')}<span>CC: ${people(j.cc)}</span></div>` : ''}
@@ -993,14 +1046,14 @@
       <div class="job-row">${icon('clock')}<span>${esc(when)}</span></div>
       ${j.attachments.length ? `<div class="job-row">${icon('clip')}<span>${esc(j.attachments.map((a) => a.name).join(', '))}</span></div>` : ''}
       ${(j.separate || isWa) && total > 1 && (j.status === 'sending' || done) ? `
-        <div class="job-row">${icon('send')}<span><b>${done}/${total}</b> sent${failed ? ` · <span style="color:var(--err)" data-tip="${esc(j.failedList.slice(0, 20).map((f) => f.email).join(', '))}">${failed} failed</span>` : ''}</span></div>
-        <div class="progress"><div style="width:${Math.round((done / total) * 100)}%"></div></div>` : ''}
+        <div class="job-row">${icon('send')}<span><b>${Number(done) || 0}/${total}</b> sent${failed ? ` · <span style="color:var(--err)" data-tip="${esc(j.failedList.slice(0, 20).map((f) => f.email).join(', '))}">${failed} failed</span>` : ''}</span></div>
+        <div class="progress"><div style="width:${Math.round(((Number(done) || 0) / total) * 100)}%"></div></div>` : ''}
       ${j.error && j.status !== 'sent' ? `<div class="job-row err">${icon('alert')}<span>${esc(j.error)}</span></div>` : ''}
       <div class="job-actions">
-        ${j.status === 'pending' ? `<button class="act danger" data-act="cancel" data-id="${j.id}" data-tip="Cancel this scheduled email">${icon('x')}Cancel</button>` : ''}
-        ${j.status === 'sending' ? `<button class="act danger" data-act="stop" data-id="${j.id}" data-tip="Stop before the next recipient">${icon('stop')}Stop</button>` : ''}
-        <button class="act" data-act="reuse" data-id="${j.id}" data-tip="Copy recipients, subject and message into the form">${icon('copy')}Use again</button>
-        ${!['pending', 'sending'].includes(j.status) ? `<button class="act danger" data-act="remove" data-id="${j.id}" data-tip="Remove from this list">${icon('trash')}Remove</button>` : ''}
+        ${j.status === 'pending' ? `<button class="act danger" data-act="cancel" data-id="${id}" data-tip="Cancel this scheduled email">${icon('x')}Cancel</button>` : ''}
+        ${j.status === 'sending' ? `<button class="act danger" data-act="stop" data-id="${id}" data-tip="Stop before the next recipient">${icon('stop')}Stop</button>` : ''}
+        <button class="act" data-act="reuse" data-id="${id}" data-tip="Copy recipients, subject and message into the form">${icon('copy')}Use again</button>
+        ${!['pending', 'sending'].includes(j.status) ? `<button class="act danger" data-act="remove" data-id="${id}" data-tip="Remove from this list">${icon('trash')}Remove</button>` : ''}
       </div>
     </div>`;
   }
@@ -1040,17 +1093,19 @@
     const q = { cancel: 'Cancel this scheduled email?', stop: 'Stop sending to the remaining recipients?', remove: 'Remove this email from the list?' }[act];
     if (!confirm(q)) return;
     try {
-      await api('/api/emails/' + j.id, { method: 'DELETE' });
+      b.disabled = true;
+      await api('/api/emails/' + encodeURIComponent(j.id), { method: 'DELETE' });
       toast(act === 'cancel' ? 'Email cancelled.' : act === 'stop' ? 'Stopping…' : 'Removed.');
       loadJobs();
-    } catch (err) { toast(err.message, 'err'); }
+    } catch (err) { b.disabled = false; toast(err.message, 'err'); }
   });
 
   // ================= Daily quota (emails left today) =================
   let usage = null;
   async function loadUsage() {
     try { usage = await api('/api/usage'); } catch { return; }
-    const e = usage.email;
+    const raw = usage.email || {};
+    const e = { remaining: Number(raw.remaining) || 0, dailyLimit: Number(raw.dailyLimit) || 0, sentToday: Number(raw.sentToday) || 0 };
     const pill = $('#quotaPill');
     const pct = e.dailyLimit ? Math.round((e.remaining / e.dailyLimit) * 100) : 0;
     pill.className = 'pill quota' + (e.remaining === 0 ? ' out' : pct <= 15 ? ' low' : '');
@@ -1068,17 +1123,17 @@
     try {
       const s = await api('/api/status');
       if (s.smtp === 'ok') {
-        pill.className = 'pill ok'; $('#smtpText').textContent = 'Connected · ' + s.from;
+        pill.className = 'pill ok'; pill.dataset.short = 'Connected'; $('#smtpText').textContent = 'Connected · ' + s.from;
         pill.dataset.tip = 'Mail server connected. Emails will be sent from ' + s.from;
       } else if (s.smtp === 'not_configured') {
-        pill.className = 'pill err'; $('#smtpText').textContent = 'Email not set up';
+        pill.className = 'pill err'; pill.dataset.short = 'Not set up'; $('#smtpText').textContent = 'Email not set up';
         pill.dataset.tip = 'Open the account menu → Email configuration to add your SMTP details.';
       } else {
-        pill.className = 'pill err'; $('#smtpText').textContent = 'Mail not connected';
+        pill.className = 'pill err'; pill.dataset.short = 'Not connected'; $('#smtpText').textContent = 'Mail not connected';
         pill.dataset.tip = 'Cannot connect to your mail server: ' + (s.error || 'unknown error') + '. Check Email configuration.';
       }
     } catch (err) {
-      pill.className = 'pill err'; $('#smtpText').textContent = 'Server offline';
+      pill.className = 'pill err'; pill.dataset.short = 'Offline'; $('#smtpText').textContent = 'Server offline';
       pill.dataset.tip = err.message;
     }
   }

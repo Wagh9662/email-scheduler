@@ -3,9 +3,12 @@
 const { ImapFlow } = require('imapflow');
 const { simpleParser } = require('mailparser');
 const { ALERT_SENDERS } = require('./parsers');
+const { PORTAL_DOMAINS, isUsableHrEmail, domainOf } = require('../../lib/hrEmail');
 
 const MAX_ALERTS_PER_CHECK = 60; // newest first; keeps memory small on the free server
 const MAX_REPLIES_PER_CHECK = 200;
+const MAX_HR_ENVELOPES = 200;
+const HIRING_WORDS = 'job OR opening OR hiring OR interview OR resume OR CV OR application OR vacancy';
 
 function client({ email, password }) {
   return new ImapFlow({
@@ -96,11 +99,29 @@ async function readReplies(imap, { days }) {
   return replies;
 }
 
-// One Gmail session: new job alerts and replies to our applications.
-function scan(account, { days = 2, skipIds = new Set(), replyDays = 3 } = {}) {
+// People (not portals, not no-reply senders) who wrote about jobs in the last `days`: likely HR / recruiters.
+// Envelopes only (no bodies), newest MAX_HR_ENVELOPES. Returns unique [{ email, name, domain }].
+async function readHrSenders(imap, { days }) {
+  const query = `newer_than:${days}d -from:me -from:(${PORTAL_DOMAINS.join(' OR ')}) subject:(${HIRING_WORDS})`;
+  const uids = (await imap.search({ gmraw: query }, { uid: true })) || [];
+  if (!uids.length) return [];
+  const byEmail = new Map();
+  for await (const msg of imap.fetch(uids.slice(-MAX_HR_ENVELOPES), { uid: true, envelope: true }, { uid: true })) {
+    const sender = msg.envelope && msg.envelope.from && msg.envelope.from[0];
+    const email = String((sender && sender.address) || '').trim().toLowerCase();
+    if (!isUsableHrEmail(email) || byEmail.has(email)) continue;
+    byEmail.set(email, { email, name: String(sender.name || '').slice(0, 120), domain: domainOf(email) });
+  }
+  return [...byEmail.values()];
+}
+
+// One Gmail session: new job alerts, replies to our applications and (when hrDays > 0) HR senders.
+// The HR pass is optional and may fail on its own without losing the alerts and replies.
+function scan(account, { days = 2, skipIds = new Set(), replyDays = 3, hrDays = 0 } = {}) {
   return withMailbox(account, async (imap) => ({
     alerts: await readAlerts(imap, { days, skipIds }),
     replies: await readReplies(imap, { days: replyDays }),
+    hrSenders: hrDays > 0 ? await readHrSenders(imap, { days: hrDays }).catch(() => []) : [],
   }));
 }
 
