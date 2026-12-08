@@ -226,14 +226,16 @@ async function findJobPosts(userId, {
     filter.$or = [{ title: safe }, { company: safe }, { location: safe }];
   }
   const size = Math.min(Math.max(parseInt(pageSize, 10) || 30, 5), 100);
-  const current = Math.max(parseInt(page, 10) || 1, 1);
-  const [items, total, counts] = await Promise.all([
-    collection(JOB_POSTS).find(filter, { projection: { _id: 0 } }).sort(SORTS[sort] || SORTS.score).skip((current - 1) * size).limit(size).toArray(),
+  const [total, counts] = await Promise.all([
     collection(JOB_POSTS).countDocuments(filter),
     collection(JOB_POSTS).aggregate([{ $match: { userId } }, { $group: { _id: '$status', n: { $sum: 1 } } }]).toArray(),
   ]);
+  // A page past the end (e.g. after jobs were hidden) shows the last page instead of an empty one.
+  const pages = Math.max(1, Math.ceil(total / size));
+  const current = Math.min(Math.max(parseInt(page, 10) || 1, 1), pages);
+  const items = total ? await collection(JOB_POSTS).find(filter, { projection: { _id: 0 } }).sort(SORTS[sort] || SORTS.score).skip((current - 1) * size).limit(size).toArray() : [];
   return {
-    items: items.map((item) => fromStored(item).value), total, page: current, pages: Math.max(1, Math.ceil(total / size)),
+    items: items.map((item) => fromStored(item).value), total, page: current, pages,
     counts: Object.fromEntries(counts.map((c) => [c._id, c.n])),
   };
 }

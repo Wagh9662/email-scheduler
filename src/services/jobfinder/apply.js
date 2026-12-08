@@ -111,7 +111,8 @@ async function applyBulk(user, input = {}) {
 // Creates the email jobs for the claimed posts; posts whose email could not be scheduled are released.
 async function scheduleChosen(user, input, form, chosen, skipped) {
   const isHtml = form.isHtml === 'true';
-  const name = str(user.name, 100);
+  // {name}: the name the page uses for single applications (saved job details / sender name), else the account name.
+  const name = str(input.applicantName, 100).trim() || str(user.name, 100);
   const bodies = chosen.map((post, index) => {
     const values = { title: post.title || '', company: post.company || '', location: post.location || '', name };
     const when = index === 0 && form.startNow

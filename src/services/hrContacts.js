@@ -107,7 +107,8 @@ function list(userId, { search = '', page = 1, pageSize = 30 } = {}) {
   return { items: all.slice((current - 1) * size, current * size).map(publicContact), total: all.length, page: current, pages };
 }
 
-// Adds (or upgrades to manual) a contact typed by the user. Returns { contact } or { error }.
+// Adds (or upgrades to manual) a contact typed by the user. Returns { contact, existed } or { error };
+// existed is true when this company already had this address.
 async function add(userId, input) {
   const company = str(input && input.company, 121).trim();
   const email = str(input && input.email, 255).trim().toLowerCase();
@@ -115,7 +116,8 @@ async function add(userId, input) {
   if (company.length > 120) return { error: err('company', 'Company name is too long (max 120).') };
   if (!isValidEmail(email)) return { error: err('email', 'Enter a valid email address.') };
   if (!isUsableHrEmail(email)) return { error: err('email', 'Use a person\'s or company\'s address, not a no-reply or job portal address.') };
-  return { contact: await remember(userId, company, email, 'manual') };
+  const existed = Boolean(db.get(db.C.HR_CONTACTS, contactId(userId, companyKey(company), email)));
+  return { contact: await remember(userId, company, email, 'manual'), existed };
 }
 
 // Deletes one of the user's contacts. Returns false when it is not theirs.

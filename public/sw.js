@@ -1,6 +1,6 @@
 /* Service worker: makes the app installable and opens it quickly even on a bad connection.
    Only the app's own files are cached. API calls (the Render server) always go to the network. */
-const CACHE = 'es-shell-2026.12.08-1521';
+const CACHE = 'es-shell-2026.12.08-1534';
 // Files kept for offline use. A missing file is skipped (it never breaks the install).
 const SHELL = [
   './', 'index.html', 'help.html', 'favicon.svg', 'manifest.webmanifest', 'css/styles.css', 'css/help.css',

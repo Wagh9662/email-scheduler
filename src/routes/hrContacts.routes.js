@@ -14,7 +14,7 @@ router.post('/', async (req, res, next) => {
   try {
     const result = await hrContacts.add(req.user.id, req.body || {});
     if (result.error) return res.status(400).json(result.error);
-    res.status(201).json(hrContacts.publicContact(result.contact));
+    res.status(result.existed ? 200 : 201).json({ ...hrContacts.publicContact(result.contact), existed: result.existed });
   } catch (error) {
     next(error);
   }

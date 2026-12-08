@@ -104,6 +104,8 @@ ok("template cannot use another user's document", tplBad.status === 400, tplBad.
 // ---------- HR contacts ----------
 const zeta = await call('/api/hr-contacts', { method: 'POST', token: A, body: { company: 'Zeta Labs Pvt. Ltd.', email: 'Jobs@ZetaLabs.example' } });
 ok('HR contact added (manual, normalized company key, lower-case email)', zeta.status === 201 && zeta.data.companyKey === 'zeta labs' && zeta.data.email === 'jobs@zetalabs.example' && zeta.data.source === 'manual' && !('userId' in zeta.data), JSON.stringify(zeta.data));
+const zetaAgain = await call('/api/hr-contacts', { method: 'POST', token: A, body: { company: 'Zeta Labs', email: 'jobs@zetalabs.example' } });
+ok('HR contact: adding the same one again says it already existed', zeta.data.existed === false && zetaAgain.status === 200 && zetaAgain.data.existed === true && zetaAgain.data.id === zeta.data.id, JSON.stringify(zetaAgain.data));
 ok('HR contact: no-reply address refused', (await call('/api/hr-contacts', { method: 'POST', token: A, body: { company: 'Zeta', email: 'noreply@zeta.example' } })).status === 400);
 ok('HR contact: portal address refused', (await call('/api/hr-contacts', { method: 'POST', token: A, body: { company: 'Zeta', email: 'hr@naukri.com' } })).status === 400);
 ok('HR contact: invalid email refused', (await call('/api/hr-contacts', { method: 'POST', token: A, body: { company: 'Zeta', email: 'nope' } })).data.field === 'email');

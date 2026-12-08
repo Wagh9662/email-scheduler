@@ -85,6 +85,9 @@
     setFieldError('apWhen', '');
   });
 
+  // Same local-part rule as AUTOMATIC_LOCAL in src/lib/hrEmail.js.
+  const AUTOMATIC_SENDER = /(no-?reply|do-?not-?reply|donotreply|alerts?|notifications?|notify|mailer-daemon|postmaster|bounces?|newsletter|updates?)/i;
+
   // Shows where the To address came from, or asks for one; offers "save as HR contact" for a typed address.
   function renderToHint() {
     const typed = $('#apTo').value.trim().toLowerCase();
@@ -99,8 +102,9 @@
       hint.innerHTML = '';
     }
     hint.classList.toggle('hidden', !hint.innerHTML);
-    // Only a new, typed address can be saved, and only when the job names a company.
-    $('#apSaveRow').classList.toggle('hidden', !post.company || !typed || typed === known);
+    // Only a new, typed address can be saved, and only when the job names a company. No-reply / alert senders are
+    // never saved (the server refuses them, and also portal addresses).
+    $('#apSaveRow').classList.toggle('hidden', !post.company || !typed || typed === known || AUTOMATIC_SENDER.test(typed.split('@')[0]));
   }
 
   // options.subject / options.body replace the generated texts (e.g. a follow-up email from the Tracker).
@@ -218,7 +222,7 @@
     const generated = window.JobTemplate && window.JobTemplate.forJob({ title: '{title}', company: '{company}' });
     $('#bkSubject').value = 'Application for {title} – {name}';
     $('#bkBody').value = generated ? generated.body : defaultBody({ title: '{title}', company: '{company}' }, '{name}');
-    $('#bkGap').value = '3';
+    $('#bkGap').value = String(DEFAULT_GAP);
     $('#bkStartAt').value = inAnHour();
     bulkWhen.set('now');
     preselectDefault(bulkDocs);
@@ -244,11 +248,15 @@
     lastBox.dispatchEvent(new Event('input'));
   });
 
+  // Minutes between emails; an empty box means the default, like on the server.
+  const DEFAULT_GAP = 3;
+  const gapValue = () => ($('#bkGap').value.trim() === '' ? DEFAULT_GAP : Number($('#bkGap').value));
+
   function checkBulk() {
     const problems = [];
     if (!$('#bkSubject').value.trim()) problems.push(['bkSubject', 'Subject is required.']);
     if (!$('#bkBody').value.trim()) problems.push(['bkBody', 'Message is required.']);
-    const gap = Number($('#bkGap').value);
+    const gap = gapValue();
     if (!Number.isInteger(gap) || gap < 1 || gap > 60) problems.push(['bkGap', 'Use 1 to 60 minutes.']);
     if (bulkWhen.get() === 'later') { const problem = laterProblem($('#bkStartAt').value); if (problem) problems.push(['bkWhen', problem]); }
     problems.forEach(([field, text]) => setFieldError(field, text));
@@ -279,7 +287,7 @@
     const payload = {
       postIds: bulkPosts.map((job) => job.id),
       subjectTemplate: $('#bkSubject').value.trim(), bodyTemplate: $('#bkBody').value, isHtml: false,
-      documentIds: bulkDocs.get(), gapMinutes: Number($('#bkGap').value), ...senderFields(),
+      documentIds: bulkDocs.get(), gapMinutes: gapValue(), applicantName: myName(), ...senderFields(),
       ...(bulkWhen.get() === 'later' ? { startAt: new Date($('#bkStartAt').value).toISOString() } : {}),
     };
     const button = $('#bkSubmit');

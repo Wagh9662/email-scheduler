@@ -77,8 +77,8 @@
     const button = $('#hrAdd');
     button.disabled = true;
     try {
-      await save(company, email);
-      ES().toast(`Saved ${email} for ${company}.`);
+      const saved = await save(company, email);
+      ES().toast(saved && saved.existed ? `${email} was already saved for ${company}.` : `Saved ${email} for ${company}.`, saved && saved.existed ? 'warn' : 'ok');
       $('#hrCompany').value = '';
       $('#hrEmail').value = '';
       state.page = 1;

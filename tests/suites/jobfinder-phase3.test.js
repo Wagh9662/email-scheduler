@@ -219,6 +219,9 @@ const card = (href, title, company, location) => `<table><tr><td><a href="${href
   const afterSeen = (await call('/posts?status=any&pageSize=50', { token: T })).data;
   ok('isNew: only posts saved after the last visit (even with an older alert date)', afterSeen.lastSeenAt === seen.data.lastSeenAt && afterSeen.items.filter((p) => p.isNew).map((p) => p.id).join() === acme.id);
 
+  const pastEnd = (await call('/posts?status=any&pageSize=5&page=99', { token: T })).data;
+  ok('a page past the end shows the last page', pastEnd.page === pastEnd.pages && pastEnd.items.length > 0, `${pastEnd.page}/${pastEnd.pages} ${pastEnd.items.length}`);
+
   // bulk status change
   const all = afterSeen.items;
   const ids = all.map((p) => p.id);
