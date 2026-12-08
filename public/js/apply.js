@@ -103,7 +103,8 @@
     $('#apSaveRow').classList.toggle('hidden', !post.company || !typed || typed === known);
   }
 
-  function openOne(job) {
+  // options.subject / options.body replace the generated texts (e.g. a follow-up email from the Tracker).
+  function openOne(job, options = {}) {
     post = job;
     form.reset();
     clearFieldErrors(form);
@@ -113,9 +114,9 @@
     const generated = window.JobTemplate && window.JobTemplate.forJob(target);
     $('#apJob').innerHTML = `${icon('briefcase')}<div><b>${esc(job.title || 'Job')}</b><span class="muted">${esc([job.company, job.location].filter(Boolean).join(' · '))}</span></div>`;
     $('#apTo').value = job.hrEmail || '';
-    $('#apSubject').value = subjectFor(job.title || 'the open role', name);
-    $('#apBody').value = generated ? generated.body : defaultBody(job, name);
-    $('#apBodyNote').textContent = generated ? 'Written from your saved job details – edit freely.' : 'Tip: fill the "Job application template" box on the form once to get a fuller message here.';
+    $('#apSubject').value = options.subject || subjectFor(job.title || 'the open role', name);
+    $('#apBody').value = options.body || (generated ? generated.body : defaultBody(job, name));
+    $('#apBodyNote').textContent = options.body ? 'Edit freely before sending.' : generated ? 'Written from your saved job details – edit freely.' : 'Tip: fill the "Job application template" box on the form once to get a fuller message here.';
     $('#apSaveContact').checked = true;
     $('#apSendAt').value = inAnHour();
     when.set('now');
@@ -302,5 +303,5 @@
     }
   });
 
-  window.JobApply = { openOne, openBulk, MAX_BULK: 50 };
+  window.JobApply = { openOne, openBulk, myName, MAX_BULK: 50 };
 })();

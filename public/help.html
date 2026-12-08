@@ -7,8 +7,8 @@
 <meta name="description" content="Step-by-step guide to Email Scheduler: email set-up, scheduling, templates, WhatsApp, Job finder, invites and account." />
 <meta name="theme-color" content="#4f46e5" />
 <link rel="icon" type="image/svg+xml" href="favicon.svg" />
-<link rel="stylesheet" href="css/styles.css?v=2026.12.08-1307" />
-<link rel="stylesheet" href="css/help.css?v=2026.12.08-1307" />
+<link rel="stylesheet" href="css/styles.css?v=2026.12.08-1339" />
+<link rel="stylesheet" href="css/help.css?v=2026.12.08-1339" />
 </head>
 <body class="help-page">
 
@@ -305,19 +305,37 @@
         <li><b>Your resume &amp; documents:</b> save up to 3 files (PDF, DOC or DOCX, max 5 MB each). Star one as your <b>default</b> – it is attached automatically when you apply by email. In the compose form, <span class="ui"><svg class="i"><use href="#i-clip"/></svg>Attach my resume</span> adds saved documents without uploading them again, and saved templates remember them.</li>
         <li>Add preferred cities, words to hide (e.g. "night shift"), your experience, and whether remote is fine.</li>
         <li>Choose the <b>daily summary</b> time and how to get it (WhatsApp to yourself, email to yourself, or off). Switch on <b>Find jobs automatically</b> and tap <span class="ui primary">Save</span>.</li>
+        <li><b>Instant alert</b> (optional): get a WhatsApp/email as soon as a job scores above your threshold (60–100%, default 85%), instead of waiting for the daily summary.</li>
       </ol>
 
       <h3>Use the job list</h3>
       <ul class="ticks">
+        <li><b>Top 10 today</b> shows the ten best new jobs of the last 24 hours. <b>All jobs</b> lists everything, sorted by <b>Best match</b>, <b>Highest salary</b> or <b>Newest</b>; set <b>Min salary (LPA)</b> to hide lower-paid jobs. Salaries are shown in lakhs per year (hover to see the portal's own text).</li>
+        <li>Jobs that arrived since your last visit carry a <b>New</b> badge. The same job posted on several portals appears once, with <b>Also on:</b> links to the others.</li>
         <li><b>Match score (0–100%) with reasons</b>, such as "Title matches: qa engineer", "In your city", "Remote", "Experience fits". Tick <b>Strong matches only</b> to see 70%+ jobs. Jobs that look like paid or fake offers are flagged.</li>
         <li><span class="ui primary"><svg class="i"><use href="#i-external"/></svg>Open &amp; apply</span> opens the job on the portal; afterwards the app asks "Did you apply?".</li>
         <li><span class="ui"><svg class="i"><use href="#i-check"/></svg>Mark applied</span> moves it to Applied. <span class="ui">Ignore</span> hides it (you can restore it later).</li>
         <li><span class="ui"><svg class="i"><use href="#i-mail"/></svg>Apply by email</span> opens a small popup for that job: the HR address is filled in when the app knows it (it shows where it came from – the job alert, your Gmail, an earlier email or a saved contact), plus a ready subject and message. Tap <span class="ui primary"><svg class="i"><use href="#i-send"/></svg>Send now</span> or pick a time and <span class="ui"><svg class="i"><use href="#i-calendar"/></svg>Schedule</span>. The job then shows as <b>Applied</b> and the email appears in <b>Scheduled &amp; sent</b>.</li>
+        <li><b>Bulk actions:</b> tick several jobs and tap <span class="ui">Mark applied</span> or <span class="ui">Ignore</span> to update them all at once.</li>
         <li><b>Bulk apply:</b> tick several jobs (or <b>Select all on this page</b>) and tap <span class="ui primary">Apply to N selected</span>. One subject and message are used for all, with <code>{title}</code>, <code>{company}</code>, <code>{location}</code> and <code>{name}</code> filled in per job. Emails go out one by one with a gap (3 minutes by default); jobs without a known HR email are skipped and listed.</li>
         <li><b>HR contacts</b> (Job finder → HR contacts): the HR addresses the app knows, per company, with where each came from. Search, add one yourself (company + email) or delete one. Addresses you apply to are saved here automatically.</li>
         <li><b>Reply detection:</b> when someone replies to an application you sent from this app, the job shows as <b>Replied</b> and you get a message.</li>
         <li>Gmail is checked <b>every hour</b>; tap <span class="ui primary"><svg class="i"><use href="#i-refresh"/></svg>Check now</span> to check straight away. The daily summary lists new jobs, strong matches, emails sent and replies.</li>
       </ul>
+
+      <h3>Keyboard shortcuts (Jobs list)</h3>
+      <p><kbd>J</kbd> / <kbd>K</kbd> next / previous job · <kbd>A</kbd> mark applied · <kbd>I</kbd> ignore · <kbd>O</kbd> open &amp; apply in a new tab · <kbd>E</kbd> apply by email · <kbd>X</kbd> select · <kbd>?</kbd> show the list of shortcuts. They do not work while you type in a box.</p>
+
+      <h3>Tracker &amp; reminders (Job finder → Tracker)</h3>
+      <ul class="ticks">
+        <li>Every job you applied to sits in a column: <b>Applied</b>, <b>Replied</b>, <b>Interview</b>, <b>Offer</b> or <b>Rejected</b>. Drag a card to another column, or use its <b>Move to</b> box (works with the keyboard and on phones, where you swipe between columns).</li>
+        <li>Click a card to add <b>notes</b> (saved automatically), an <b>interview</b> date and time, and a <b>follow-up</b> date. Marking a job applied sets a follow-up 7 days later; overdue follow-ups turn red.</li>
+        <li><span class="ui"><svg class="i"><use href="#i-mail"/></svg>Follow up by email</span> opens the Apply-by-email popup with a ready "Following up – job title" message.</li>
+      </ul>
+
+      <h3>Stats (Job finder → Stats)</h3>
+      <p>Totals for the last 7, 30 or 90 days – jobs found, applied, replies, reply rate, interviews and offers – plus a day-by-day chart of found vs applied (also as a table), results per portal and the skills you apply for most.</p>
+
       <div class="callout tip">
         <svg class="i"><use href="#i-shield"/></svg>
         <div><b>Your privacy:</b> the app reads your Gmail <b>read-only</b> – it only looks at job alerts and replies, and never marks mail as read, moves or deletes anything. Your App Password is stored encrypted. You can remove the App Password in your Google account at any time.</div>

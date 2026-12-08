@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
-<meta name="app-version" content="2026.12.08-1307" />
+<meta name="app-version" content="2026.12.08-1339" />
 <title>Email Scheduler</title>
 <link rel="icon" type="image/svg+xml" href="favicon.svg" />
 <link rel="manifest" href="manifest.webmanifest" />
@@ -12,7 +12,7 @@
 <meta name="mobile-web-app-capable" content="yes" />
 <meta name="apple-mobile-web-app-capable" content="yes" />
 <meta name="apple-mobile-web-app-title" content="Scheduler" />
-<link rel="stylesheet" href="css/styles.css?v=2026.12.08-1307" />
+<link rel="stylesheet" href="css/styles.css?v=2026.12.08-1339" />
 </head>
 <body>
 
@@ -59,6 +59,9 @@
     <symbol id="i-sliders" viewBox="0 0 24 24"><path d="M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12M20 18h0"/><circle cx="16" cy="6" r="2"/><circle cx="10" cy="12" r="2"/><circle cx="18" cy="18" r="2"/></symbol>
     <symbol id="i-star" viewBox="0 0 24 24"><path d="m12 3 2.8 5.7 6.2.9-4.5 4.4 1 6.2L12 17.3 6.5 20.2l1-6.2L3 9.6l6.2-.9z"/></symbol>
     <symbol id="i-list" viewBox="0 0 24 24"><path d="M9 6h11M9 12h11M9 18h11"/><path d="M4 6h.01M4 12h.01M4 18h.01"/></symbol>
+    <symbol id="i-kanban" viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M8 7v7M12 7v4M16 7v9"/></symbol>
+    <symbol id="i-chart" viewBox="0 0 24 24"><path d="M3 3v18h18"/><path d="M8 17v-5M13 17V8M18 17v-8"/></symbol>
+    <symbol id="i-keyboard" viewBox="0 0 24 24"><rect x="2" y="6" width="20" height="12" rx="2"/><path d="M6 10h.01M10 10h.01M14 10h.01M18 10h.01M7 14h10"/></symbol>
   </defs>
 </svg>
 
@@ -634,9 +637,11 @@
     <div class="card-head">
       <h2 id="jfTitle"><svg class="i"><use href="#i-briefcase"/></svg> Job finder</h2>
       <div class="jf-tabs" role="tablist">
-        <button type="button" role="tab" aria-selected="true" class="jf-tab active" data-jf-tab="jobs">Jobs</button>
-        <button type="button" role="tab" aria-selected="false" class="jf-tab" data-jf-tab="setup">Setup</button>
-        <button type="button" role="tab" aria-selected="false" class="jf-tab" data-jf-tab="hr">HR<span class="hide-sm"> contacts</span></button>
+        <button type="button" role="tab" aria-selected="true" aria-controls="jfJobsPane" class="jf-tab active" data-jf-tab="jobs" aria-label="Jobs"><svg class="i"><use href="#i-briefcase"/></svg><span class="jf-tab-text">Jobs</span></button>
+        <button type="button" role="tab" aria-selected="false" aria-controls="jfTrackerPane" class="jf-tab" data-jf-tab="tracker" aria-label="Tracker"><svg class="i"><use href="#i-kanban"/></svg><span class="jf-tab-text">Tracker</span></button>
+        <button type="button" role="tab" aria-selected="false" aria-controls="jfStatsPane" class="jf-tab" data-jf-tab="stats" aria-label="Stats"><svg class="i"><use href="#i-chart"/></svg><span class="jf-tab-text">Stats</span></button>
+        <button type="button" role="tab" aria-selected="false" aria-controls="jfSetupPane" class="jf-tab" data-jf-tab="setup" aria-label="Setup"><svg class="i"><use href="#i-sliders"/></svg><span class="jf-tab-text">Setup</span></button>
+        <button type="button" role="tab" aria-selected="false" aria-controls="jfHrPane" class="jf-tab" data-jf-tab="hr" aria-label="HR contacts"><svg class="i"><use href="#i-users"/></svg><span class="jf-tab-text">HR<span class="jf-tab-more"> contacts</span></span></button>
       </div>
       <button type="button" class="icon-btn" data-close aria-label="Close"><svg class="i"><use href="#i-x"/></svg></button>
     </div>
@@ -645,33 +650,98 @@
     <div class="jf-pane" id="jfJobsPane">
       <div class="jf-status" id="jfStatus"></div>
       <div class="jf-tools">
-        <div class="input-icon"><svg class="i"><use href="#i-search"/></svg><input id="jfSearch" placeholder="Search title, company or city…" maxlength="80" /></div>
-        <select id="jfFilter" class="input">
-          <option value="all">New &amp; applied</option><option value="new">New</option><option value="applied">Applied</option>
-          <option value="replied">Replied</option><option value="ignored">Ignored</option>
-        </select>
-        <select id="jfPortal" class="input"><option value="">All portals</option><option value="naukri">Naukri</option><option value="linkedin">LinkedIn</option><option value="indeed">Indeed</option><option value="foundit">Foundit</option></select>
-        <label class="jf-strong"><input type="checkbox" id="jfStrong" /> Strong matches only</label>
+        <div class="segmented jf-view" role="group" aria-label="Which jobs to show">
+          <button type="button" class="seg" data-jf-view="top" aria-pressed="false"><svg class="i"><use href="#i-star"/></svg>Top 10 today</button>
+          <button type="button" class="seg active" data-jf-view="all" aria-pressed="true">All jobs</button>
+        </div>
+        <div class="input-icon"><svg class="i"><use href="#i-search"/></svg><input id="jfSearch" placeholder="Search title, company or city…" maxlength="80" aria-label="Search jobs" /></div>
         <button type="button" class="btn primary sm" id="jfCheckNow"><svg class="i"><use href="#i-refresh"/></svg> Check now</button>
+      </div>
+      <div class="jf-filters" id="jfFilters">
+        <select id="jfFilter" class="input" aria-label="Status">
+          <option value="all">New &amp; applied</option><option value="new">New</option><option value="applied">Applied</option>
+          <option value="replied">Replied</option><option value="interview">Interview</option><option value="offer">Offer</option>
+          <option value="rejected">Rejected</option><option value="ignored">Ignored</option><option value="any">Everything</option>
+        </select>
+        <select id="jfPortal" class="input" aria-label="Portal"><option value="">All portals</option><option value="naukri">Naukri</option><option value="linkedin">LinkedIn</option><option value="indeed">Indeed</option><option value="foundit">Foundit</option></select>
+        <select id="jfSort" class="input" aria-label="Sort by"><option value="score">Best match</option><option value="salary">Highest salary</option><option value="newest">Newest</option></select>
+        <label class="jf-minsal"><span>Min salary (LPA)</span><input id="jfMinSalary" class="input" type="number" min="0" max="200" step="0.5" inputmode="decimal" placeholder="Any" /></label>
+        <label class="jf-strong"><input type="checkbox" id="jfStrong" /> Strong matches only</label>
       </div>
       <div class="jf-selectrow">
         <label class="check-row"><input type="checkbox" id="jfSelectAll" /> Select all on this page</label>
         <span class="muted small" id="jfSelInfo"></span>
+        <span class="jf-newcount hidden" id="jfNewCount"></span>
+        <span class="spacer"></span>
+        <button type="button" class="btn ghost xs jf-keys-btn" id="jfKeysBtn" aria-expanded="false" aria-controls="jfKeys" data-tip="Keyboard shortcuts (?)"><svg class="i"><use href="#i-keyboard"/></svg><span class="hide-sm">Shortcuts</span></button>
+        <div class="jf-keys hidden" id="jfKeys" role="dialog" aria-label="Keyboard shortcuts">
+          <b>Keyboard shortcuts</b>
+          <dl>
+            <dt><kbd>J</kbd> <kbd>K</kbd></dt><dd>Next / previous job</dd>
+            <dt><kbd>A</kbd></dt><dd>Mark applied</dd>
+            <dt><kbd>I</kbd></dt><dd>Ignore</dd>
+            <dt><kbd>O</kbd></dt><dd>Open &amp; apply (new tab)</dd>
+            <dt><kbd>E</kbd></dt><dd>Apply by email</dd>
+            <dt><kbd>X</kbd></dt><dd>Select / unselect</dd>
+            <dt><kbd>?</kbd></dt><dd>Show this help</dd>
+          </dl>
+        </div>
       </div>
-      <div class="jf-list" id="jfList"></div>
+      <div class="sr-only" id="jfLive" aria-live="polite"></div>
+      <div class="jf-list" id="jfList" aria-label="Jobs. Use J and K to move between jobs."></div>
       <div class="hist-foot">
         <div class="jf-bulkbar hidden" id="jfBulkBar" role="region" aria-label="Selected jobs">
           <span class="jf-bulk-text" id="jfBulkText" aria-live="polite"></span>
           <button type="button" class="btn ghost sm" id="jfBulkClear">Clear</button>
+          <button type="button" class="btn ghost sm" id="jfBulkIgnore">Ignore</button>
+          <button type="button" class="btn ghost sm" id="jfBulkMark"><svg class="i"><use href="#i-check"/></svg> Mark applied</button>
           <button type="button" class="btn primary sm" id="jfBulkApply"><svg class="i"><use href="#i-send"/></svg> <span>Apply to selected</span></button>
         </div>
         <span class="muted small" id="jfInfo"></span>
-        <div class="top-actions pager">
+        <div class="top-actions pager" id="jfPager">
           <button type="button" class="btn ghost sm" id="jfPrev">« Prev</button>
           <span class="muted small" id="jfPage">Page 1 of 1</span>
           <button type="button" class="btn ghost sm" id="jfNext">Next »</button>
         </div>
       </div>
+    </div>
+
+    <!-- Tracker: applications as a board (js/tracker.js) -->
+    <div class="jf-pane hidden" id="jfTrackerPane">
+      <p class="muted small tk-intro">Jobs you applied to, by stage. Drag a card to another column, or use its <b>Move to</b> box. Click a card for notes, interview and follow-up dates.</p>
+      <div class="sr-only" id="tkLive" aria-live="polite"></div>
+      <div class="tk-wrap">
+        <div class="tk-board" id="tkBoard"></div>
+        <aside class="tk-editor hidden" id="tkEditor" aria-labelledby="tkEdTitle">
+          <div class="tk-ed-head">
+            <div class="tk-ed-name"><b id="tkEdTitle"></b><span class="muted small" id="tkEdSub"></span></div>
+            <button type="button" class="icon-btn" id="tkEdClose" aria-label="Close details" title="Close details"><svg class="i"><use href="#i-x"/></svg></button>
+          </div>
+          <div class="fl"><label for="tkEdStatus">Stage</label><select id="tkEdStatus" class="input"></select></div>
+          <div class="fl"><label for="tkEdNotes">Notes</label><textarea id="tkEdNotes" class="input" rows="5" maxlength="2000" placeholder="Who you spoke to, salary discussed, next steps…"></textarea></div>
+          <div class="grid-2 tight">
+            <div class="fl"><label for="tkEdInterview">Interview</label><input id="tkEdInterview" class="input" type="datetime-local" /></div>
+            <div class="fl"><label for="tkEdFollow">Follow up on</label><input id="tkEdFollow" class="input" type="date" /></div>
+          </div>
+          <div class="field-msg" id="tkEdMsg" role="status"></div>
+          <div class="tk-ed-actions">
+            <button type="button" class="btn ghost sm" id="tkEdEmail"><svg class="i"><use href="#i-mail"/></svg> Follow up by email</button>
+            <a class="btn ghost sm" id="tkEdOpen" href="#" target="_blank" rel="noopener"><svg class="i"><use href="#i-external"/></svg> Open job</a>
+          </div>
+        </aside>
+      </div>
+    </div>
+
+    <!-- Stats (js/jobstats.js) -->
+    <div class="jf-pane hidden" id="jfStatsPane">
+      <div class="st-head">
+        <div class="segmented" role="group" aria-label="Time range">
+          <button type="button" class="seg" data-st-days="7" aria-pressed="false">7 days</button>
+          <button type="button" class="seg active" data-st-days="30" aria-pressed="true">30 days</button>
+          <button type="button" class="seg" data-st-days="90" aria-pressed="false">90 days</button>
+        </div>
+      </div>
+      <div id="stBody"></div>
     </div>
 
     <!-- Setup -->
@@ -705,6 +775,17 @@
         <div class="fl"><label for="jfReportVia">Send summary by</label><select id="jfReportVia" class="input"><option value="whatsapp">WhatsApp (to yourself)</option><option value="email">Email (to yourself)</option><option value="off">Don't send</option></select></div>
       </div>
       <label class="check-row"><input type="checkbox" id="jfRemote" checked /> Remote jobs are fine</label>
+      <section class="jf-instant" aria-labelledby="jfInstantLbl">
+        <label class="switch-row"><input type="checkbox" id="jfInstant" /><span class="switch"></span><span><b id="jfInstantLbl">Instant alert</b><br /><span class="muted small">Get a WhatsApp/email as soon as a job scores above this.</span></span></label>
+        <div class="jf-threshold" id="jfThresholdRow">
+          <label for="jfThreshold">Alert when the match is at least</label>
+          <div class="jf-threshold-ctl">
+            <input id="jfThresholdRange" type="range" min="60" max="100" step="1" value="85" aria-label="Instant alert threshold" />
+            <input id="jfThreshold" class="input" type="number" min="60" max="100" step="1" value="85" inputmode="numeric" />
+            <span class="muted">%</span>
+          </div>
+        </div>
+      </section>
       <div class="field-msg" id="jfSetupMsg"></div>
       <div class="modal-foot">
         <span class="spacer"></span>
@@ -878,18 +959,20 @@
 
 <div class="toasts" id="toasts" role="status" aria-live="polite"></div>
 
-<script src="js/config.js?v=2026.12.08-1307"></script>
-<script src="js/ui.js?v=2026.12.08-1307"></script>
-<script src="js/documents.js?v=2026.12.08-1307"></script>
-<script src="js/app.js?v=2026.12.08-1307"></script>
-<script src="js/reset.js?v=2026.12.08-1307"></script>
-<script src="js/template.js?v=2026.12.08-1307"></script>
-<script src="js/history.js?v=2026.12.08-1307"></script>
-<script src="js/lists.js?v=2026.12.08-1307"></script>
-<script src="js/account.js?v=2026.12.08-1307"></script>
-<script src="js/hrcontacts.js?v=2026.12.08-1307"></script>
-<script src="js/apply.js?v=2026.12.08-1307"></script>
-<script src="js/jobfinder.js?v=2026.12.08-1307"></script>
-<script src="js/update.js?v=2026.12.08-1307"></script>
+<script src="js/config.js?v=2026.12.08-1339"></script>
+<script src="js/ui.js?v=2026.12.08-1339"></script>
+<script src="js/documents.js?v=2026.12.08-1339"></script>
+<script src="js/app.js?v=2026.12.08-1339"></script>
+<script src="js/reset.js?v=2026.12.08-1339"></script>
+<script src="js/template.js?v=2026.12.08-1339"></script>
+<script src="js/history.js?v=2026.12.08-1339"></script>
+<script src="js/lists.js?v=2026.12.08-1339"></script>
+<script src="js/account.js?v=2026.12.08-1339"></script>
+<script src="js/hrcontacts.js?v=2026.12.08-1339"></script>
+<script src="js/apply.js?v=2026.12.08-1339"></script>
+<script src="js/jobfinder.js?v=2026.12.08-1339"></script>
+<script src="js/tracker.js?v=2026.12.08-1339"></script>
+<script src="js/jobstats.js?v=2026.12.08-1339"></script>
+<script src="js/update.js?v=2026.12.08-1339"></script>
 </body>
 </html>

@@ -61,7 +61,8 @@ async function seed(mongoUri) {
   const posts = require('./fixtures/alerts.json').flatMap((a) => parseAlert({ ...a, date: new Date() })).map((job) => {
     const s = scoreJob(job, profile);
     return { id: crypto.createHash('sha1').update(`${priya.user.id}|${job.portal}|${job.externalId}`).digest('hex').slice(0, 24), userId: priya.user.id, ...job,
-      receivedAt: new Date(), createdAt: new Date(), status: 'new', score: s.score, matched: s.matched, reasons: s.reasons, scam: s.scam, excluded: s.excluded };
+      receivedAt: new Date(), createdAt: new Date(), status: 'new', score: s.score, matched: s.matched, reasons: s.reasons, scam: s.scam, excluded: s.excluded,
+      salaryLpa: s.salaryLpa, seniority: s.seniority, alsoOn: [], groupKey: `${job.title.toLowerCase()}|${job.company.toLowerCase()}` };
   });
   const client = await MongoClient.connect(mongoUri);
   await client.db('email_scheduler_dev').collection('job_posts').insertMany(posts);

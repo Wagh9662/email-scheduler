@@ -11,7 +11,10 @@ const hrContacts = require('../hrContacts');
 const documents = require('../documents');
 const { parseAlert } = require('./parsers');
 const { scoreJob } = require('./matcher');
+const { addToLearning } = require('./learning');
 const { str } = require('../../lib/validate');
+const { companyKey } = require('../../lib/hrEmail');
+const { addDays, dayStart, lastDayKeys, localTime } = require('../../lib/dates');
 
 const CHECK_EVERY_MS = 60 * 60 * 1000; // each user's Gmail is read once an hour
 const LOOP_EVERY_MS = 5 * 60 * 1000;
@@ -28,11 +31,12 @@ const checking = new Set();
 const DEFAULTS = {
   enabled: false, gmail: '', passEnc: '', keywords: [], cities: [], exclude: [], experienceYears: null, remoteOk: true,
   reportTime: '09:00', reportVia: 'whatsapp', lastCheckAt: null, lastError: null, lastReportDay: null, processedIds: [], resumeName: '',
+  instantAlert: false, instantThreshold: 85, lastSeenAt: null, lastReminderDay: null, learning: null,
 };
 const settingsOf = (uid) => ({ ...DEFAULTS, ...(db.get(db.C.JOB_FINDER, uid) || {}), id: uid, userId: uid });
 
 function publicSettings(uid) {
-  const { passEnc, processedIds, userId, id, ...rest } = settingsOf(uid);
+  const { passEnc, processedIds, userId, id, learning, lastReminderDay, ...rest } = settingsOf(uid);
   return { ...rest, hasPassword: !!passEnc };
 }
 
@@ -48,6 +52,8 @@ function cleanSettings(input, previous) {
   const reportTime = /^([01]\d|2[0-3]):[0-5]\d$/.test(input.reportTime) ? input.reportTime : previous.reportTime;
   const years = input.experienceYears === '' || input.experienceYears === null || input.experienceYears === undefined ? null : Number(input.experienceYears);
   if (years !== null && !(Number.isFinite(years) && years >= 0 && years <= 50)) throw new Error('Experience must be between 0 and 50 years.');
+  const threshold = input.instantThreshold === undefined || input.instantThreshold === null || input.instantThreshold === '' ? previous.instantThreshold : Number(input.instantThreshold);
+  if (!(Number.isInteger(threshold) && threshold >= 60 && threshold <= 100)) throw new Error('Instant alert score must be a whole number from 60 to 100.');
   const next = {
     ...previous,
     enabled: !!input.enabled, gmail,
@@ -55,6 +61,8 @@ function cleanSettings(input, previous) {
     keywords: cleanList(input.keywords), cities: cleanList(input.cities, 15), exclude: cleanList(input.exclude, 25),
     experienceYears: years, remoteOk: input.remoteOk !== false, reportTime,
     reportVia: ['whatsapp', 'email', 'off'].includes(input.reportVia) ? input.reportVia : previous.reportVia,
+    instantAlert: input.instantAlert === undefined ? !!previous.instantAlert : input.instantAlert === true || input.instantAlert === 'true',
+    instantThreshold: threshold,
     updatedAt: new Date().toISOString(),
   };
   if (next.enabled && (!next.gmail || !next.passEnc)) throw new Error('Add your Gmail address and App Password to turn the Job finder on.');
@@ -62,27 +70,72 @@ function cleanSettings(input, previous) {
   return next;
 }
 
-const profileOf = (s) => ({ keywords: s.keywords, cities: s.cities, exclude: s.exclude, experienceYears: s.experienceYears, remoteOk: s.remoteOk });
+const profileOf = (s) => ({ keywords: s.keywords, cities: s.cities, exclude: s.exclude, experienceYears: s.experienceYears, remoteOk: s.remoteOk, learning: s.learning });
 const accountOf = (s) => ({ email: s.gmail, password: auth.decrypt(s.passEnc) });
 
 // Stable id per user + portal + job, so the same job is stored once.
 const postId = (uid, portal, externalId) => crypto.createHash('sha1').update(`${uid}|${portal}|${externalId}`).digest('hex').slice(0, 24);
-const dupKey = (job) => `${job.title} ${job.company}`.toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+// The same job on two portals has the same normalized title + company: one card, the others in alsoOn.
+const groupKeyOf = (job) => `${String(job.title || '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim()}|${companyKey(job.company)}`;
+// Everything scoring adds to a post.
+const scoreFields = (job, profile) => {
+  const r = scoreJob(job, profile);
+  return { score: r.score, matched: r.matched, reasons: r.reasons, scam: r.scam, excluded: r.excluded, salaryLpa: r.salaryLpa, seniority: r.seniority, groupKey: groupKeyOf(job) };
+};
 
 function toPosts(uid, alerts, profile) {
   const byId = new Map();
-  const seenTitles = new Set(); // the same job from two portals shows once
+  const byGroup = new Map(); // the same job from two portals shows once, with a link to the other portal
   for (const alert of alerts) {
     for (const job of parseAlert(alert)) {
       const id = postId(uid, job.portal, job.externalId);
-      const key = dupKey(job);
-      if (byId.has(id) || seenTitles.has(key)) continue;
-      seenTitles.add(key);
-      const result = scoreJob(job, profile);
-      byId.set(id, { id, userId: uid, ...job, dupKey: key, score: result.score, matched: result.matched, reasons: result.reasons, scam: result.scam, excluded: result.excluded });
+      if (byId.has(id)) continue;
+      const key = groupKeyOf(job);
+      const first = byGroup.get(key);
+      if (first) {
+        if (first.portal !== job.portal && !first.alsoOn.some((link) => link.portal === job.portal)) first.alsoOn.push({ portal: job.portal, url: job.url });
+        continue;
+      }
+      const post = { id, userId: uid, ...job, alsoOn: [], ...scoreFields(job, profile) };
+      byId.set(id, post);
+      byGroup.set(key, post);
     }
   }
   return [...byId.values()];
+}
+
+// Posts whose job is already saved from another portal are not added again: their link is appended to the
+// saved post's alsoOn instead (one read, one bulk write). Returns the posts still to save.
+async function mergeWithSaved(uid, posts) {
+  const saved = await db.jobPostsByGroupKeys(uid, [...new Set(posts.map((post) => post.groupKey))]);
+  const savedByGroup = new Map();
+  saved.forEach((doc) => savedByGroup.set(doc.groupKey, [...(savedByGroup.get(doc.groupKey) || []), doc]));
+  const toSave = [];
+  const links = [];
+  for (const post of posts) {
+    const owners = savedByGroup.get(post.groupKey) || [];
+    if (!owners.length || owners.some((owner) => owner.id === post.id)) { toSave.push(post); continue; }
+    const owner = owners[0];
+    const known = new Set([owner.portal, ...(owner.alsoOn || []).map((link) => link.portal)]);
+    const extra = [{ portal: post.portal, url: post.url }, ...post.alsoOn].filter((link) => !known.has(link.portal));
+    if (extra.length) links.push({ id: owner.id, alsoOn: extra });
+  }
+  await db.addJobPostLinks(links);
+  return toSave;
+}
+
+const channelOf = (settings) => (settings.reportVia === 'off' ? 'whatsapp' : settings.reportVia);
+
+// One message with the best new posts of a check (score >= the user's threshold, max 5), if turned on.
+async function sendInstantAlert(uid, settings, newPosts) {
+  if (!settings.instantAlert) return false;
+  const threshold = settings.instantThreshold || DEFAULTS.instantThreshold;
+  const best = newPosts.filter((post) => !post.excluded && !post.scam && post.score >= threshold).sort((a, b) => b.score - a.score).slice(0, 5);
+  if (!best.length) return false;
+  const lines = [`🔥 ${best.length} new strong job match${best.length === 1 ? '' : 'es'}:`, ''];
+  best.forEach((post, index) => lines.push(`${index + 1}. ${post.title} – ${post.company} (${post.score}%)\n${post.url}`));
+  lines.push('', 'Open the app → Job finder to apply.');
+  return notify(uid, channelOf(settings), lines.join('\n'), 'New strong job matches').catch(() => false);
 }
 
 // ---------- replies to applications sent from this app ----------
@@ -145,7 +198,8 @@ async function check(uid) {
     const hrDue = !settings.hrScanAt || Date.now() - Date.parse(settings.hrScanAt) >= HR_SCAN_EVERY_MS;
     const { alerts, replies, hrSenders = [] } = await mailbox.scan(accountOf(settings), { days: settings.lastCheckAt ? 2 : 7, skipIds, hrDays: hrDue ? HR_SCAN_DAYS : 0 });
     const posts = toPosts(uid, alerts, profileOf(settings));
-    const added = await db.upsertJobPosts(posts);
+    const addedIds = new Set(await db.upsertJobPosts(await mergeWithSaved(uid, posts)));
+    const added = addedIds.size;
     await learnHrContacts(uid, posts, hrSenders);
     const newReplies = await recordReplies(uid, replies);
     const fresh = settingsOf(uid); // re-read: the user may have saved settings meanwhile
@@ -156,9 +210,10 @@ async function check(uid) {
     await db.put(db.C.JOB_FINDER, fresh);
     for (const { job, reply } of newReplies) {
       const text = `📩 Reply received!\n${reply.from}\n"${str(reply.subject, 120)}"\n(for: ${str(job.subject, 80)})`;
-      await notify(uid, fresh.reportVia === 'off' ? 'whatsapp' : fresh.reportVia, text, `Reply received: ${reply.subject}`).catch(() => false);
+      await notify(uid, channelOf(fresh), text, `Reply received: ${reply.subject}`).catch(() => false);
     }
-    return { alerts: alerts.length, jobs: posts.length, added, replies: newReplies.length };
+    const alerted = await sendInstantAlert(uid, fresh, posts.filter((post) => addedIds.has(post.id)));
+    return { alerts: alerts.length, jobs: posts.length, added, replies: newReplies.length, instantAlert: alerted };
   } catch (error) {
     const failed = settingsOf(uid);
     failed.lastError = error.message;
@@ -174,10 +229,117 @@ async function check(uid) {
 async function rescore(uid) {
   const profile = profileOf(settingsOf(uid));
   const posts = await db.jobPostsForScoring(uid);
-  await db.updateJobPostScores(posts.map((post) => {
-    const r = scoreJob(post, profile);
-    return { id: post.id, score: r.score, matched: r.matched, reasons: r.reasons, scam: r.scam, excluded: r.excluded };
-  }));
+  await db.updateJobPostScores(posts.map((post) => ({ id: post.id, ...scoreFields(post, profile) })));
+  return posts.length;
+}
+
+// One-time upgrade of posts saved before Phase 3 (no seniority / salaryLpa / groupKey, old scores): rescores
+// each such user, one at a time with a short pause (small server). Rescore always writes seniority (null when
+// unknown), so upgraded posts never match again and later starts find nothing to do.
+async function upgradeOldPosts({ pauseMs = 2000 } = {}) {
+  const userIds = await db.usersWithOldJobPosts();
+  let postCount = 0;
+  for (const [index, uid] of userIds.entries()) {
+    if (index) await new Promise((resolve) => setTimeout(resolve, pauseMs));
+    postCount += await rescore(uid); // sequential on purpose: one user's posts in memory at a time
+  }
+  if (userIds.length) console.log(`[jobfinder] upgraded ${postCount} old job posts of ${userIds.length} users`);
+  return { users: userIds.length, posts: postCount };
+}
+
+// ---------- user actions on posts (status, notes, interview / follow-up dates) ----------
+// Feeds the learning counters from status changes [{ post (as it was), status (new) }]: one settings write.
+async function recordLearning(uid, changes) {
+  const learning = addToLearning(settingsOf(uid).learning, changes);
+  if (learning) await db.put(db.C.JOB_FINDER, { ...settingsOf(uid), learning });
+}
+
+// Sets one status on many of the user's posts: one read (for learning), one updateMany. Returns how many matched.
+async function setPostsStatus(uid, ids, status) {
+  const before = await db.jobPostsByIds(uid, ids);
+  if (!before.length) return 0;
+  const updated = await db.setJobPostsStatus(uid, before.map((post) => post.id), status);
+  await recordLearning(uid, before.map((post) => ({ post, status })));
+  return updated;
+}
+
+// Changes one post: { status?, notes?, interviewAt?, followUpAt? }. Returns the updated post or null.
+async function updatePost(uid, id, changes) {
+  const result = await db.updateJobPost(uid, id, changes);
+  if (!result) return null;
+  if (changes.status) await recordLearning(uid, [{ post: result.before, status: changes.status }]);
+  return result.after;
+}
+
+// ---------- reading posts ----------
+// The shape the app gets: internal fields removed, tracker fields always present, isNew against lastSeenAt
+// (everything is new before the first visit), hrEmail suggested from saved contacts (in memory).
+function publicPosts(uid, posts, lastSeenAt) {
+  return hrContacts.withHrEmails(uid, posts.map(({ userId, dupKey, groupKey, ...post }) => ({
+    ...post,
+    salaryLpa: post.salaryLpa || null, seniority: post.seniority || null, alsoOn: post.alsoOn || [], notes: post.notes || '',
+    interviewAt: post.interviewAt || null, followUpAt: post.followUpAt || null, statusAt: post.statusAt || null,
+    isNew: !lastSeenAt || String(post.receivedAt || '') > lastSeenAt,
+  })));
+}
+const publicPost = (uid, post) => publicPosts(uid, [post], settingsOf(uid).lastSeenAt)[0];
+
+const TOP_COUNT = 10;
+const TOP_MIN_SCORE = 60;
+// The post list. view 'top': the best new posts of the last 24 hours (72 hours when fewer than 3).
+async function listPosts(uid, options, view) {
+  const { lastSeenAt } = settingsOf(uid);
+  let result;
+  if (view === 'top') {
+    const topSince = (hours) => db.findJobPosts(uid, {
+      status: 'new', minScore: TOP_MIN_SCORE, hideExcluded: true, since: new Date(Date.now() - hours * 3600000), pageSize: TOP_COUNT,
+    });
+    result = await topSince(24);
+    if (result.items.length < 3) result = await topSince(72);
+  } else {
+    result = await db.findJobPosts(uid, options);
+  }
+  return { ...result, lastSeenAt: lastSeenAt || null, items: publicPosts(uid, result.items, lastSeenAt) };
+}
+
+// Remembers when the user last looked at the list (posts received later show as new).
+async function markSeen(uid) {
+  const lastSeenAt = new Date().toISOString();
+  await db.put(db.C.JOB_FINDER, { ...settingsOf(uid), lastSeenAt });
+  return { lastSeenAt };
+}
+
+const TRACKER_COLUMNS = ['applied', 'replied', 'interview', 'offer', 'rejected'];
+const TRACKER_MAX = 50;
+// Application tracker board: one query, grouped in memory, newest status change first, max 50 per column.
+async function tracker(uid) {
+  const posts = await db.jobPostsInStatuses(uid, TRACKER_COLUMNS);
+  const counts = Object.fromEntries(TRACKER_COLUMNS.map((status) => [status, 0]));
+  const shown = [];
+  for (const post of posts) {
+    counts[post.status] += 1;
+    if (counts[post.status] <= TRACKER_MAX) shown.push(post);
+  }
+  const columns = Object.fromEntries(TRACKER_COLUMNS.map((status) => [status, []]));
+  publicPosts(uid, shown, settingsOf(uid).lastSeenAt).forEach((post) => columns[post.status].push(post));
+  return { columns, counts };
+}
+
+// Numbers for the stats page over the last `days` local days: one aggregate query.
+async function stats(uid, days) {
+  const dayKeys = lastDayKeys(days);
+  const row = await db.jobPostActivity(uid, dayStart(dayKeys[0]), config.APP_TZ);
+  const foundByDay = new Map((row.found || []).map((item) => [item._id, item.n]));
+  const appliedByDay = new Map((row.applied || []).map((item) => [item._id, item.n]));
+  const totals = (row.totals || [])[0] || { applied: 0, replied: 0, interviews: 0, offers: 0 };
+  return {
+    days,
+    perDay: dayKeys.map((date) => ({ date, found: foundByDay.get(date) || 0, applied: appliedByDay.get(date) || 0 })),
+    byPortal: (row.byPortal || []).map((item) => ({ portal: item._id || 'other', found: item.found, applied: item.applied, replied: item.replied })),
+    replyRate: totals.applied ? Math.round((totals.replied / totals.applied) * 1000) / 1000 : 0,
+    applied: totals.applied, replied: totals.replied, interviews: totals.interviews, offers: totals.offers,
+    topKeywords: (row.keywords || []).map((item) => ({ keyword: item._id, applied: item.n })),
+  };
 }
 
 // ---------- daily summary ----------
@@ -217,6 +379,48 @@ async function sendDueReports() {
   }
 }
 
+// ---------- daily reminders: interviews tomorrow, follow-ups due today ----------
+function reminderText(interviews, followUps) {
+  const lines = ['⏰ Job reminders for today'];
+  if (interviews.length) {
+    lines.push('', 'Interviews tomorrow:');
+    interviews.forEach((post) => lines.push(`• ${post.title} – ${post.company} at ${localTime(new Date(post.interviewAt))}`));
+    lines.push('Tip: re-read the job post, keep your resume ready and prepare 2–3 questions about the role.');
+  }
+  if (followUps.length) {
+    lines.push('', 'Follow-ups due:');
+    followUps.forEach((post) => lines.push(`• ${post.title} – ${post.company}${post.url ? `\n${post.url}` : ''}`));
+    lines.push('Tip: send a short, polite email to HR asking about the status of your application.');
+  }
+  return lines.join('\n');
+}
+
+// Once a day per user (at their report time): one message when something is due. Candidates for all due
+// users come from one query; the "sent today" marks are saved with one call.
+async function sendDueReminders() {
+  const { day, time } = localNow();
+  const due = db.find(db.C.JOB_FINDER, (s) => s.reportVia !== 'off' && s.lastReminderDay !== day && time >= (s.reportTime || '09:00'))
+    .filter((s) => { const user = auth.getUser(s.userId); return user && user.active !== false; });
+  if (!due.length) return 0;
+  const interviewFrom = dayStart(addDays(day, 1));
+  const interviewTo = dayStart(addDays(day, 2));
+  const rows = await db.jobPostReminders(due.map((s) => s.userId), { interviewFrom, interviewTo, followUpBy: new Date(interviewFrom.getTime() - 1) });
+  const isTomorrow = (iso) => !!iso && iso >= interviewFrom.toISOString() && iso < interviewTo.toISOString();
+  const byUser = new Map();
+  rows.forEach((post) => byUser.set(post.userId, [...(byUser.get(post.userId) || []), post]));
+  let sent = 0;
+  for (const settings of due) {
+    const posts = byUser.get(settings.userId) || [];
+    const interviews = posts.filter((post) => isTomorrow(post.interviewAt) && !['rejected', 'ignored'].includes(post.status));
+    const followUps = posts.filter((post) => post.status === 'applied' && post.followUpAt && !interviews.includes(post));
+    if (!interviews.length && !followUps.length) continue;
+    const ok = await notify(settings.userId, settings.reportVia, reminderText(interviews, followUps), 'Job reminders for today').catch(() => false);
+    if (ok) sent += 1;
+  }
+  await db.putMany(db.C.JOB_FINDER, due.map((s) => ({ ...settingsOf(s.userId), lastReminderDay: day })));
+  return sent;
+}
+
 // ---------- background loop ----------
 async function loop() {
   const now = Date.now();
@@ -226,6 +430,7 @@ async function loop() {
     .slice(0, MAX_CHECKS_PER_LOOP);
   for (const s of due) await check(s.userId).catch(() => { /* saved in lastError */ });
   await sendDueReports().catch((error) => console.error('[jobfinder] report:', error.message));
+  await sendDueReminders().catch((error) => console.error('[jobfinder] reminders:', error.message));
 }
 
 let started = false;
@@ -234,6 +439,8 @@ function start() {
   started = true;
   setInterval(() => { loop().catch((error) => console.error('[jobfinder]', error.message)); }, LOOP_EVERY_MS);
   setInterval(() => { db.deleteOldJobPosts(new Date(Date.now() - KEEP_POSTS_DAYS * 86400000)).catch(() => {}); }, 12 * 3600 * 1000);
+  // Not awaited: the server keeps serving while old posts are upgraded in the background.
+  setTimeout(() => { upgradeOldPosts().catch((error) => console.error('[jobfinder] upgrade:', error.message)); }, 5000).unref();
 }
 
 // Removes everything of a deleted account (Job finder data, saved documents with their files, HR contacts).
@@ -241,4 +448,7 @@ async function forgetUser(uid) {
   await Promise.all([db.del(db.C.JOB_FINDER, uid), db.deleteJobPostsOf(uid), documents.forgetUser(uid), hrContacts.forgetUser(uid)]);
 }
 
-module.exports = { start, check, rescore, settingsOf, publicSettings, cleanSettings, forgetUser, testAccount: mailbox.testAccount, accountOf };
+module.exports = {
+  start, check, rescore, settingsOf, publicSettings, cleanSettings, forgetUser, testAccount: mailbox.testAccount, accountOf,
+  setPostsStatus, updatePost, recordLearning, listPosts, publicPost, markSeen, tracker, stats, sendDueReminders, upgradeOldPosts, TRACKER_COLUMNS,
+};

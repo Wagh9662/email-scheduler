@@ -19,6 +19,7 @@ const SUITES = [
   { name: 'Password reset', file: 'suites/password.test.mjs', http: true },
   { name: 'Apply with resume', file: 'suites/apply.test.mjs', http: true },
   { name: 'Job finder', file: 'suites/jobfinder.test.js' },
+  { name: 'Job finder phase 3', file: 'suites/jobfinder-phase3.test.js' },
   { name: 'Alert parsers', file: 'suites/parsers.test.js' },
   { name: 'Maintenance', file: 'suites/maintenance.test.js' },
 ];

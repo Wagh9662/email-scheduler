@@ -5,6 +5,7 @@ const config = require('../../config');
 const db = require('../../db');
 const jobsSvc = require('../jobs');
 const hrContacts = require('../hrContacts');
+const jobfinder = require('./index');
 const { str, escapeHtml, fieldError: err } = require('../../lib/validate');
 
 const POST_ID = /^[a-f0-9]{24}$/;
@@ -15,10 +16,14 @@ const isPostId = (value) => typeof value === 'string' && POST_ID.test(value);
 const listText = (value) => (Array.isArray(value) ? value.map((item) => str(item, 254)).join(',') : str(value, 20000));
 const flag = (value) => (value === true || value === 'true' ? 'true' : 'false');
 
-// Marks the posts applied and remembers every recipient as the company's HR contact ('sent'): two calls in all.
+// Marks the posts applied (with a follow-up reminder in 7 days), remembers every recipient as the company's
+// HR contact ('sent') and feeds the learning counters: one call each.
 async function afterApplied(userId, pairs) {
+  // A follow-up email on a job already in Replied / Interview / Offer / Rejected must not move it back to Applied.
+  const fresh = pairs.filter(({ post }) => !post.status || post.status === 'new' || post.status === 'ignored');
   await Promise.all([
-    db.setJobPostsStatus(userId, pairs.map(({ post }) => post.id), 'applied'),
+    db.setJobPostsStatus(userId, fresh.map(({ post }) => post.id), 'applied'),
+    jobfinder.recordLearning(userId, pairs.map(({ post }) => ({ post, status: 'applied' }))),
     hrContacts.rememberMany(userId, pairs.flatMap(({ post, job }) => job.to.map((email) => ({ company: post.company, email, source: 'sent' })))),
   ]);
 }
@@ -78,7 +83,7 @@ async function applyBulk(user, input = {}) {
   for (const id of form.ids) {
     const post = postById.get(id);
     if (!post) skipped.push({ id, reason: 'Job not found.' });
-    else if (post.status === 'applied' || post.status === 'replied') skipped.push({ id, reason: 'Already applied – not sent again.' });
+    else if (['applied', 'replied', 'interview', 'offer', 'rejected'].includes(post.status)) skipped.push({ id, reason: 'Already applied – not sent again.' });
     else if (!post.hrEmail) skipped.push({ id, reason: 'No HR email known for this company.' });
     else chosen.push(post);
   }

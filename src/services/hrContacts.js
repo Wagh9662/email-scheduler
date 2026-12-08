@@ -5,20 +5,10 @@
 const crypto = require('crypto');
 const db = require('../db');
 const { str, isValidEmail, fieldError: err } = require('../lib/validate');
-const { isUsableHrEmail, isFreeMail, domainOf, companyLabelOf } = require('../lib/hrEmail');
+const { isUsableHrEmail, isFreeMail, domainOf, companyLabelOf, companyKey } = require('../lib/hrEmail');
 
 const SOURCES = ['manual', 'sent', 'alert', 'gmail']; // best first
 const MAX_PER_USER = 1000;
-// Words at the END of a company name that do not identify it ("Acme Testing Pvt Ltd" -> "acme testing").
-const NAME_SUFFIXES = new Set(['pvt', 'private', 'ltd', 'limited', 'llp', 'inc', 'technologies', 'solutions', 'services', 'india']);
-
-// Normalized company name used to match the same company across portals and emails.
-function companyKey(name) {
-  const words = String(name || '').toLowerCase().replace(/&/g, ' and ').replace(/[^a-z0-9]+/g, ' ').trim().split(' ').filter(Boolean);
-  while (words.length > 1 && NAME_SUFFIXES.has(words[words.length - 1])) words.pop();
-  return words.join(' ');
-}
-
 const contactId = (userId, key, email) => crypto.createHash('sha1').update(`${userId}|${key}|${email}`).digest('hex').slice(0, 24);
 const rankOf = (source) => (SOURCES.includes(source) ? SOURCES.indexOf(source) : SOURCES.length);
 const contactsOf = (userId) => db.find(db.C.HR_CONTACTS, (contact) => contact.userId === userId);

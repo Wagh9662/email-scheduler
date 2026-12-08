@@ -1,12 +1,12 @@
 /* Service worker: makes the app installable and opens it quickly even on a bad connection.
    Only the app's own files are cached. API calls (the Render server) always go to the network. */
-const CACHE = 'es-shell-2026.12.08-1307';
+const CACHE = 'es-shell-2026.12.08-1339';
 // Files kept for offline use. A missing file is skipped (it never breaks the install).
 const SHELL = [
   './', 'index.html', 'help.html', 'favicon.svg', 'manifest.webmanifest', 'css/styles.css', 'css/help.css',
   'js/config.js', 'js/ui.js', 'js/app.js', 'js/template.js', 'js/history.js', 'js/lists.js',
   'js/account.js', 'js/jobfinder.js', 'js/update.js', 'js/reset.js',
-  'js/documents.js', 'js/hrcontacts.js', 'js/apply.js',
+  'js/documents.js', 'js/hrcontacts.js', 'js/apply.js', 'js/tracker.js', 'js/jobstats.js',
   'assets/icons/icon-192.png', 'assets/icons/icon-512.png', 'assets/icons/maskable-192.png',
   'assets/icons/maskable-512.png', 'assets/icons/apple-touch-icon.png',
 ];

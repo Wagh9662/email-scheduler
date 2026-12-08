@@ -171,6 +171,11 @@ ok('bulk: created posts marked applied, skipped one untouched', afterBulk.get(p1
 ok("bulk: Bob's post untouched", (await store.collection('job_posts').findOne({ id: b1.id })).status === 'new');
 const repeatBulk = await call('/api/jobfinder/apply-bulk', { method: 'POST', token: A, body: { ...bulkBody, postIds: [p1.id] } });
 ok('bulk: a job already applied to is never emailed twice', repeatBulk.data.created === 0 && /Already applied/.test((repeatBulk.data.skipped[0] || {}).reason || ''), JSON.stringify(repeatBulk.data));
+// A follow-up email on a job that moved on (e.g. Interview) keeps its stage.
+await call(`/api/jobfinder/posts/${p4.id}`, { method: 'PATCH', token: A, body: { status: 'interview' } });
+const followUp = await call(`/api/jobfinder/posts/${p4.id}/apply`, { method: 'POST', token: A, body: { to: 'hire@kappa.example', subject: 'Following up – Automation Tester', body: 'Just following up.' } });
+const afterFollowUp = new Map((await call('/api/jobfinder/posts?status=any&pageSize=50', { token: A })).data.items.map((p) => [p.id, p]));
+ok('follow-up email keeps an Interview job in Interview', followUp.status === 201 && afterFollowUp.get(p4.id).status === 'interview', afterFollowUp.get(p4.id) && afterFollowUp.get(p4.id).status);
 
 // Cancelling one shared job must not delete the file the other still needs.
 await call('/api/emails/' + j1.id, { method: 'DELETE', token: A });

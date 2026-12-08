@@ -73,6 +73,9 @@ async function init() {
     collection(WA_AUTH).createIndex({ uid: 1, key: 1 }),
     collection(JOB_POSTS).createIndex({ userId: 1, receivedAt: -1 }),
     collection(JOB_POSTS).createIndex({ userId: 1, status: 1, score: -1 }),
+    collection(JOB_POSTS).createIndex({ userId: 1, groupKey: 1 }),
+    collection(JOB_POSTS).createIndex({ userId: 1, status: 1, statusAt: -1 }),
+    collection(JOB_POSTS).createIndex({ userId: 1, createdAt: -1 }),
   ]);
   const loaded = await Promise.all(CACHED.map((name) => collection(name).find({}, { projection: { _id: 0 } }).toArray()));
   const toUpgrade = await Promise.all(CACHED.map(async (name, index) => {
@@ -159,29 +162,61 @@ const clearWaAuth = (uid) => collection(WA_AUTH).deleteMany({ uid });
 const linkedWaUsers = () => collection(WA_AUTH).distinct('uid', { key: 'creds' });
 
 // ---------- Job finder posts ----------
-const POST_STATUSES = ['new', 'applied', 'ignored', 'replied'];
+const POST_STATUSES = ['new', 'applied', 'interview', 'offer', 'rejected', 'ignored', 'replied'];
+// Statuses that mean the user applied (the first time one is set is kept as appliedAt).
+const APPLIED_STATUSES = ['applied', 'replied', 'interview', 'offer', 'rejected'];
+const FOLLOW_UP_DAYS = 7;
 // Saves found jobs with ONE call. A job seen before keeps its status; its details and score are refreshed.
+// "Also on" links are merged, never replaced. Returns the ids of the posts that were new.
 async function upsertJobPosts(posts) {
-  if (!posts.length) return 0;
+  if (!posts.length) return [];
   const now = new Date();
   const result = await collection(JOB_POSTS).bulkWrite(posts.map((post) => {
-    const { status, createdAt, ...fields } = post;
+    const { status, createdAt, alsoOn, ...fields } = post;
     return {
       updateOne: {
         filter: { id: post.id },
-        update: { $set: toStored({ ...fields, updatedAt: now.toISOString() }), $setOnInsert: { status: status || 'new', createdAt: now } },
+        update: {
+          $set: toStored({ ...fields, updatedAt: now.toISOString() }),
+          $setOnInsert: { status: status || 'new', createdAt: now },
+          $addToSet: { alsoOn: { $each: (alsoOn || []).map(({ portal, url }) => ({ portal, url })) } },
+        },
         upsert: true,
       },
     };
   }), { ordered: false });
-  return result.upsertedCount;
+  return Object.keys(result.upsertedIds || {}).map((index) => posts[Number(index)].id);
 }
-// One page of a user's posts plus counts per status, with two queries in parallel.
-async function findJobPosts(userId, { status = 'all', minScore = 0, search = '', portal = '', page = 1, pageSize = 30 } = {}) {
+// Adds "also on <portal>" links to existing posts with ONE call. updates: [{ id, alsoOn: [{ portal, url }] }].
+async function addJobPostLinks(updates) {
+  if (!updates.length) return;
+  await collection(JOB_POSTS).bulkWrite(updates.map(({ id, alsoOn }) => ({
+    updateOne: { filter: { id }, update: { $addToSet: { alsoOn: { $each: alsoOn.map(({ portal, url }) => ({ portal, url })) } } } },
+  })), { ordered: false });
+}
+// Posts of a user that belong to these groups (same title + company), ONE query.
+async function jobPostsByGroupKeys(userId, groupKeys) {
+  if (!groupKeys.length) return [];
+  return collection(JOB_POSTS).find({ userId, groupKey: { $in: groupKeys } }, { projection: { _id: 0, id: 1, groupKey: 1, portal: 1, url: 1, alsoOn: 1 } }).toArray();
+}
+const SORTS = {
+  score: { score: -1, receivedAt: -1 },
+  salary: { 'salaryLpa.max': -1, score: -1, receivedAt: -1 }, // missing salaries sort last when descending
+  newest: { receivedAt: -1, score: -1 },
+};
+// One page of a user's posts plus counts per status, with three queries in parallel.
+// Extra filters: minSalaryLpa (posts without a known salary are then left out), since (received after),
+// hideExcluded (no excluded posts).
+async function findJobPosts(userId, {
+  status = 'all', minScore = 0, search = '', portal = '', page = 1, pageSize = 30, sort = 'score', minSalaryLpa = 0, since = null, hideExcluded = false,
+} = {}) {
   const filter = { userId };
   if (POST_STATUSES.includes(status)) filter.status = status;
   else if (status !== 'any') filter.status = { $ne: 'ignored' }; // 'all' = everything except ignored
   if (minScore > 0) filter.score = { $gte: minScore };
+  if (minSalaryLpa > 0) filter['salaryLpa.max'] = { $gte: minSalaryLpa };
+  if (since) filter.receivedAt = { $gte: since };
+  if (hideExcluded) filter.excluded = { $ne: true };
   if (portal) filter.portal = portal;
   if (search) {
     const safe = new RegExp(String(search).slice(0, 80).replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'i'); // plain text search, never a pattern
@@ -190,7 +225,7 @@ async function findJobPosts(userId, { status = 'all', minScore = 0, search = '',
   const size = Math.min(Math.max(parseInt(pageSize, 10) || 30, 5), 100);
   const current = Math.max(parseInt(page, 10) || 1, 1);
   const [items, total, counts] = await Promise.all([
-    collection(JOB_POSTS).find(filter, { projection: { _id: 0 } }).sort({ score: -1, receivedAt: -1 }).skip((current - 1) * size).limit(size).toArray(),
+    collection(JOB_POSTS).find(filter, { projection: { _id: 0 } }).sort(SORTS[sort] || SORTS.score).skip((current - 1) * size).limit(size).toArray(),
     collection(JOB_POSTS).countDocuments(filter),
     collection(JOB_POSTS).aggregate([{ $match: { userId } }, { $group: { _id: '$status', n: { $sum: 1 } } }]).toArray(),
   ]);
@@ -199,14 +234,40 @@ async function findJobPosts(userId, { status = 'all', minScore = 0, search = '',
     counts: Object.fromEntries(counts.map((c) => [c._id, c.n])),
   };
 }
+// The update (an aggregation pipeline) that sets a post's status and/or tracker fields.
+// changes: { status?, notes?, interviewAt?, followUpAt? } (dates as Date or null). Becoming 'applied' sets a
+// follow-up reminder 7 days later unless one is set; the first applied-like status is kept as appliedAt.
+function postChangePipeline(changes, now = new Date()) {
+  const set = {};
+  if ('notes' in changes) set.notes = { $literal: String(changes.notes) }; // $literal: text is never read as an expression
+  if ('interviewAt' in changes) set.interviewAt = { $literal: changes.interviewAt };
+  if ('followUpAt' in changes) set.followUpAt = { $literal: changes.followUpAt };
+  const { status } = changes;
+  if (status) {
+    if (!POST_STATUSES.includes(status)) throw new Error('Unknown status.');
+    set.status = { $literal: status };
+    set.statusAt = now;
+    if (APPLIED_STATUSES.includes(status)) set.appliedAt = { $ifNull: ['$appliedAt', now] };
+    if (status === 'applied' && !('followUpAt' in changes)) set.followUpAt = { $ifNull: ['$followUpAt', new Date(now.getTime() + FOLLOW_UP_DAYS * 86400000)] };
+  }
+  return [{ $set: set }];
+}
+// Changes one post of one user. Returns { before, after } or null when no such post belongs to the user.
+async function updateJobPost(userId, id, changes) {
+  const filter = { id: String(id), userId };
+  const before = await collection(JOB_POSTS).findOneAndUpdate(filter, postChangePipeline(changes), { returnDocument: 'before', projection: { _id: 0 } });
+  if (!before) return null;
+  const after = await collection(JOB_POSTS).findOne(filter, { projection: { _id: 0 } });
+  return { before: fromStored(before).value, after: fromStored(after).value };
+}
 async function setJobPostStatus(userId, id, status) {
   if (!POST_STATUSES.includes(status)) throw new Error('Unknown status.');
-  const result = await collection(JOB_POSTS).findOneAndUpdate({ id, userId }, { $set: { status, statusAt: new Date() } }, { returnDocument: 'after', projection: { _id: 0 } });
-  return result ? fromStored(result).value : null;
+  const result = await updateJobPost(userId, id, { status });
+  return result ? result.after : null;
 }
 // Every post of a user with only the fields scoring needs (used when the user changes keywords).
 async function jobPostsForScoring(userId) {
-  const docs = await collection(JOB_POSTS).find({ userId }, { projection: { _id: 0, id: 1, title: 1, company: 1, location: 1, experience: 1, tags: 1 } }).toArray();
+  const docs = await collection(JOB_POSTS).find({ userId }, { projection: { _id: 0, id: 1, title: 1, company: 1, location: 1, experience: 1, tags: 1, salary: 1 } }).toArray();
   return docs.map((doc) => fromStored(doc).value);
 }
 // Writes new scores for many posts with ONE call.
@@ -247,11 +308,61 @@ async function jobPostsByIds(userId, ids) {
 async function setJobPostsStatus(userId, ids, status) {
   if (!POST_STATUSES.includes(status)) throw new Error('Unknown status.');
   if (!ids.length) return 0;
-  const result = await collection(JOB_POSTS).updateMany({ userId, id: { $in: ids.map(String) } }, { $set: { status, statusAt: new Date() } });
-  return result.modifiedCount;
+  const result = await collection(JOB_POSTS).updateMany({ userId, id: { $in: ids.map(String) } }, postChangePipeline({ status }));
+  return result.matchedCount;
+}
+// A user's posts in these statuses, newest status change first (the tracker board), ONE query.
+async function jobPostsInStatuses(userId, statuses, limit = 5000) {
+  const docs = await collection(JOB_POSTS).find({ userId, status: { $in: statuses } }, { projection: { _id: 0 } }).sort({ statusAt: -1 }).limit(limit).toArray();
+  return docs.map((doc) => fromStored(doc).value);
+}
+// Activity of one user since a moment, in ONE aggregate: posts found and applied per local day (timeZone),
+// per portal, totals and the keywords of applied posts. Older posts without appliedAt use statusAt.
+async function jobPostActivity(userId, since, timeZone) {
+  const appliedLike = { $in: ['$status', APPLIED_STATUSES] };
+  const appliedTime = { $ifNull: ['$appliedAt', '$statusAt'] };
+  const [row] = await collection(JOB_POSTS).aggregate([
+    { $match: { userId, $or: [{ createdAt: { $gte: since } }, { appliedAt: { $gte: since } }, { status: { $in: APPLIED_STATUSES }, statusAt: { $gte: since } }] } },
+    { $addFields: {
+      foundDay: { $cond: [{ $gte: ['$createdAt', since] }, { $dateToString: { date: '$createdAt', format: '%Y-%m-%d', timezone: timeZone } }, null] },
+      appliedDay: { $cond: [{ $and: [appliedLike, { $gte: [appliedTime, since] }] }, { $dateToString: { date: appliedTime, format: '%Y-%m-%d', timezone: timeZone } }, null] },
+    } },
+    { $addFields: {
+      isFound: { $cond: [{ $ne: ['$foundDay', null] }, 1, 0] },
+      isApplied: { $cond: [{ $ne: ['$appliedDay', null] }, 1, 0] },
+    } },
+    { $addFields: {
+      isReplied: { $cond: [{ $and: [{ $eq: ['$isApplied', 1] }, { $in: ['$status', ['replied', 'interview', 'offer']] }] }, 1, 0] },
+      isInterview: { $cond: [{ $and: [{ $eq: ['$isApplied', 1] }, { $in: ['$status', ['interview', 'offer']] }] }, 1, 0] },
+      isOffer: { $cond: [{ $and: [{ $eq: ['$isApplied', 1] }, { $eq: ['$status', 'offer'] }] }, 1, 0] },
+    } },
+    { $facet: {
+      found: [{ $match: { isFound: 1 } }, { $group: { _id: '$foundDay', n: { $sum: 1 } } }],
+      applied: [{ $match: { isApplied: 1 } }, { $group: { _id: '$appliedDay', n: { $sum: 1 } } }],
+      byPortal: [{ $group: { _id: '$portal', found: { $sum: '$isFound' }, applied: { $sum: '$isApplied' }, replied: { $sum: '$isReplied' } } }, { $sort: { found: -1, applied: -1 } }],
+      totals: [{ $group: { _id: null, applied: { $sum: '$isApplied' }, replied: { $sum: '$isReplied' }, interviews: { $sum: '$isInterview' }, offers: { $sum: '$isOffer' } } }],
+      keywords: [{ $match: { isApplied: 1 } }, { $unwind: '$matched' }, { $group: { _id: '$matched', n: { $sum: 1 } } }, { $sort: { n: -1, _id: 1 } }, { $limit: 10 }],
+    } },
+  ]).toArray();
+  return row;
+}
+// Reminder candidates for several users with ONE query: interviews in [interviewFrom, interviewTo) and
+// applied posts whose follow-up is due by followUpBy.
+async function jobPostReminders(userIds, { interviewFrom, interviewTo, followUpBy }) {
+  if (!userIds.length) return [];
+  const docs = await collection(JOB_POSTS).find({
+    userId: { $in: userIds },
+    $or: [
+      { interviewAt: { $gte: interviewFrom, $lt: interviewTo }, status: { $nin: ['rejected', 'ignored'] } },
+      { status: 'applied', followUpAt: { $lte: followUpBy } },
+    ],
+  }, { projection: { _id: 0, id: 1, userId: 1, title: 1, company: 1, url: 1, status: 1, interviewAt: 1, followUpAt: 1, appliedAt: 1 } }).limit(5000).toArray();
+  return docs.map((doc) => fromStored(doc).value);
 }
 // Distinct company names of a user's posts (for matching HR senders to companies), ONE query.
 const jobPostCompanies = (userId) => collection(JOB_POSTS).distinct('company', { userId });
+// Users that still have posts saved before Phase 3 scoring (no seniority field at all), ONE query.
+const usersWithOldJobPosts = () => collection(JOB_POSTS).distinct('userId', { seniority: { $exists: false } });
 const deleteOldJobPosts = (before) => collection(JOB_POSTS).deleteMany({ receivedAt: { $lt: before }, status: { $in: ['new', 'ignored'] } });
 
 // Daily send counters older than this many days are no longer shown anywhere; drops them with one call.
@@ -278,6 +389,7 @@ module.exports = {
   C, init, all, get, find, put, putMany, del, delMany, putFile, getFiles, delFiles,
   getWaAuth, setWaAuth, clearWaAuth, linkedWaUsers,
   upsertJobPosts, findJobPosts, setJobPostStatus, jobPostStats, jobPostStatsFor, jobPostsForScoring, updateJobPostScores, deleteJobPostsOf, deleteOldJobPosts, POST_STATUSES,
-  jobPostsByIds, setJobPostsStatus, jobPostCompanies,
+  jobPostsByIds, setJobPostsStatus, jobPostCompanies, APPLIED_STATUSES,
+  addJobPostLinks, jobPostsByGroupKeys, updateJobPost, jobPostsInStatuses, jobPostActivity, jobPostReminders, usersWithOldJobPosts,
   pruneDailyUsage, ping, dropDatabaseForTests,
 };

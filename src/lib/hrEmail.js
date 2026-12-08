@@ -39,4 +39,14 @@ function companyLabelOf(domain) {
   return labels[index].replace(/[^a-z0-9]/g, '');
 }
 
-module.exports = { PORTAL_DOMAINS, domainOf, isPortalDomain, isFreeMail, isUsableHrEmail, emailsInText, companyLabelOf };
+// Words at the END of a company name that do not identify it ("Acme Testing Pvt Ltd" -> "acme testing").
+const NAME_SUFFIXES = new Set(['pvt', 'private', 'ltd', 'limited', 'llp', 'inc', 'technologies', 'solutions', 'services', 'india']);
+
+// Normalized company name used to match the same company across portals and emails.
+function companyKey(name) {
+  const words = String(name || '').toLowerCase().replace(/&/g, ' and ').replace(/[^a-z0-9]+/g, ' ').trim().split(' ').filter(Boolean);
+  while (words.length > 1 && NAME_SUFFIXES.has(words[words.length - 1])) words.pop();
+  return words.join(' ');
+}
+
+module.exports = { PORTAL_DOMAINS, domainOf, isPortalDomain, isFreeMail, isUsableHrEmail, emailsInText, companyLabelOf, companyKey };
