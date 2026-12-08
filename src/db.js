@@ -16,7 +16,39 @@ const CACHED = Object.values(C);
 let mongoDb = null;
 const cache = Object.fromEntries(CACHED.map((name) => [name, new Map()]));
 
-const toStored = (doc) => JSON.parse(JSON.stringify(doc, (key, value) => (key === 'cancelRequested' || key === '_id' ? undefined : value)));
+// Every date is stored as a real BSON Date in MongoDB: fields named ...At or ...Until, and the day field
+// 'date' of the daily counters (stored as that day's midnight UTC). Inside the app they stay ISO strings
+// ('2026-12-08T10:15:00.000Z') and day keys ('2026-12-08'), so comparisons and JSON stay simple.
+const DATE_KEY = /(At|Until)$/;
+const ISO_TIME = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?Z$/;
+const DAY = /^\d{4}-\d{2}-\d{2}$/;
+const toStored = (doc) => JSON.parse(
+  JSON.stringify(doc, (key, value) => (key === 'cancelRequested' || key === '_id' ? undefined : value)),
+  (key, value) => {
+    if (DATE_KEY.test(key) && typeof value === 'string' && ISO_TIME.test(value)) return new Date(value);
+    if (key === 'date' && typeof value === 'string' && DAY.test(value)) return new Date(`${value}T00:00:00.000Z`);
+    return value;
+  },
+);
+// Turns stored Dates back into ISO strings. Reports whether the document still had text dates (older data).
+function fromStored(value, found = { textDate: false }) {
+  if (Array.isArray(value)) value.forEach((item, index) => { value[index] = fromStored(item, found).value; });
+  else if (value instanceof Date) return { value: value.toISOString(), found };
+  else if (value && typeof value === 'object') {
+    for (const [key, inner] of Object.entries(value)) {
+      if (key === 'date' && inner instanceof Date) { value[key] = inner.toISOString().slice(0, 10); continue; }
+      if (DATE_KEY.test(key) && typeof inner === 'number' && inner > 1e12) { // older millisecond numbers
+        found.textDate = true;
+        value[key] = new Date(inner).toISOString();
+        continue;
+      }
+      if ((DATE_KEY.test(key) && typeof inner === 'string' && ISO_TIME.test(inner))
+        || (key === 'date' && typeof inner === 'string' && DAY.test(inner))) found.textDate = true;
+      value[key] = fromStored(inner, found).value;
+    }
+  }
+  return { value, found };
+}
 const collection = (name) => {
   if (!mongoDb) throw new Error('Database is not connected.');
   return mongoDb.collection(name);
@@ -35,7 +67,18 @@ async function init() {
     collection(C.DAILY_USAGE).createIndex({ date: 1 }),
   ]);
   const loaded = await Promise.all(CACHED.map((name) => collection(name).find({}, { projection: { _id: 0 } }).toArray()));
-  CACHED.forEach((name, index) => loaded[index].forEach((doc) => cache[name].set(doc.id, doc)));
+  const toUpgrade = await Promise.all(CACHED.map(async (name, index) => {
+    const oldDocs = [];
+    loaded[index].forEach((raw) => {
+      const { value: doc, found } = fromStored(raw);
+      cache[name].set(doc.id, doc);
+      if (found.textDate) oldDocs.push(doc);
+    });
+    if (oldDocs.length) await putMany(name, oldDocs); // one-time upgrade: text dates become real Dates
+    return oldDocs.length;
+  }));
+  const upgraded = toUpgrade.reduce((sum, count) => sum + count, 0);
+  if (upgraded) console.log(`Converted text dates to Date values in ${upgraded} documents.`);
   return `mongodb (${mongoDb.databaseName})`;
 }
 

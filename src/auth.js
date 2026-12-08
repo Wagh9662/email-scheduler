@@ -90,7 +90,7 @@ const publicUser = (user) => user && ({
 });
 
 async function touchLogin(user) {
-  const record = user.id === ADMIN_ID ? { ...(db.get(db.C.USERS, ADMIN_ID) || { id: ADMIN_ID }) } : user;
+  const record = user.id === ADMIN_ID ? { ...(db.get(db.C.USERS, ADMIN_ID) || { id: ADMIN_ID, createdAt: new Date().toISOString() }) } : user;
   record.lastLoginAt = new Date().toISOString();
   await db.put(db.C.USERS, record);
 }
@@ -139,9 +139,9 @@ async function changeOwnPassword(user, currentPassword, newPassword) {
   if (!valid) throw new Error('Current password is wrong.');
   if (current === String(newPassword || '')) throw new Error('New password must be different from the current one.');
   checkPasswordStrength(newPassword);
-  const record = user.id === ADMIN_ID ? { ...(db.get(db.C.USERS, ADMIN_ID) || { id: ADMIN_ID }) } : user;
+  const record = user.id === ADMIN_ID ? { ...(db.get(db.C.USERS, ADMIN_ID) || { id: ADMIN_ID, createdAt: new Date().toISOString() }) } : user;
   record.passHash = hashPassword(newPassword);
-  record.passwordChangedAt = Date.now(); // older sign-in tokens stop working
+  record.passwordChangedAt = new Date().toISOString(); // older sign-in tokens stop working
   await db.put(db.C.USERS, record);
 }
 
@@ -176,7 +176,8 @@ function userFromToken(token) {
   const user = uid ? getUser(uid) : null;
   if (!user || user.active === false) return null;
   const changedAt = (uid === ADMIN_ID ? (db.get(db.C.USERS, ADMIN_ID) || {}) : user).passwordChangedAt;
-  if (changedAt && (data.iat || 0) < changedAt) return null; // signed out everywhere after a password change
+  const changedMs = typeof changedAt === 'number' ? changedAt : Date.parse(changedAt || '');
+  if (changedMs && (data.iat || 0) < changedMs) return null; // signed out everywhere after a password change
   return user;
 }
 
