@@ -71,6 +71,7 @@ const byUser = (req) => (req.user ? req.user.id : byIp(req));
 
 const limits = {
   login: rateLimit({ windowMs: 15 * 60000, max: 10, key: byIp, message: 'Too many sign-in attempts. Try again in 15 minutes.' }),
+  inviteLookup: rateLimit({ windowMs: 10 * 60000, max: 30, key: byIp, message: 'Too many invite checks. Try again later.' }),
   register: rateLimit({ windowMs: 60 * 60000, max: 5, key: byIp, message: 'Too many sign-ups from this network. Try again later.' }),
   api: rateLimit({ windowMs: 60000, max: 240, key: byUser }),
   send: rateLimit({ windowMs: 60000, max: 20, key: byUser, message: 'Too many messages scheduled in a minute. Wait a moment.' }),

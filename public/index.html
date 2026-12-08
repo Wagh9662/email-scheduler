@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
-<meta name="app-version" content="2026.12.08-1059" />
+<meta name="app-version" content="2026.12.08-1104" />
 <title>Email Scheduler</title>
 <link rel="icon" type="image/svg+xml" href="favicon.svg" />
 <link rel="manifest" href="manifest.webmanifest" />
@@ -12,7 +12,7 @@
 <meta name="mobile-web-app-capable" content="yes" />
 <meta name="apple-mobile-web-app-capable" content="yes" />
 <meta name="apple-mobile-web-app-title" content="Scheduler" />
-<link rel="stylesheet" href="css/styles.css?v=2026.12.08-1059" />
+<link rel="stylesheet" href="css/styles.css?v=2026.12.08-1104" />
 </head>
 <body>
 
@@ -86,6 +86,7 @@
     </form>
 
     <form id="registerForm" class="hidden" autocomplete="on" novalidate>
+      <div class="invited-note hidden" id="rgInvitedBy" role="status"></div>
       <label class="lbl" for="rgName">Name</label>
       <div class="input-icon"><svg class="i"><use href="#i-user"/></svg><input id="rgName" name="name" autocomplete="name" maxlength="60" required /></div>
       <label class="lbl" for="rgEmail">Email</label>
@@ -128,6 +129,7 @@
         <div class="menu hidden" id="userDropdown" role="menu">
           <div class="menu-head"><b id="menuName"></b><span class="muted small" id="menuEmail"></span></div>
           <button type="button" role="menuitem" data-menu="settings"><svg class="i"><use href="#i-mail"/></svg> Email configuration</button>
+          <button type="button" role="menuitem" data-menu="invite"><svg class="i"><use href="#i-users"/></svg> Invite friends</button>
           <button type="button" role="menuitem" data-menu="password"><svg class="i"><use href="#i-lock"/></svg> Change password</button>
           <button type="button" role="menuitem" data-menu="admin" class="hidden" id="menuAdmin"><svg class="i"><use href="#i-users"/></svg> Admin panel</button>
           <a role="menuitem" href="help.html" target="_blank" rel="noopener"><svg class="i"><use href="#i-info"/></svg> How it works</a>
@@ -575,6 +577,32 @@
   </form>
 </div>
 
+<!-- ============ INVITE FRIENDS ============ -->
+<div class="modal hidden" id="inviteModal" role="dialog" aria-modal="true" aria-labelledby="inviteTitle">
+  <div class="modal-card narrow">
+    <div class="card-head">
+      <h2 id="inviteTitle"><svg class="i"><use href="#i-users"/></svg> Invite friends</h2>
+      <button type="button" class="icon-btn" data-close aria-label="Close"><svg class="i"><use href="#i-x"/></svg></button>
+    </div>
+    <div class="modal-body">
+      <p class="muted">Send this link to someone you trust. It opens the sign-up page with your invite already filled in, and they can invite others too.</p>
+      <label class="lbl" for="inviteLink">Your invite link</label>
+      <div class="invite-link-row">
+        <input id="inviteLink" class="input" readonly value="Loading…" />
+        <button type="button" class="btn primary sm" id="inviteCopy"><svg class="i"><use href="#i-copy"/></svg> Copy</button>
+      </div>
+      <div class="invite-share">
+        <button type="button" class="btn wa sm" id="inviteWhatsApp"><svg class="i"><use href="#i-wa"/></svg> Share on WhatsApp</button>
+        <button type="button" class="btn ghost sm hidden" id="inviteShare"><svg class="i"><use href="#i-send"/></svg> More options</button>
+        <button type="button" class="btn ghost sm" id="inviteCopyMsg"><svg class="i"><use href="#i-copy"/></svg> Copy message</button>
+      </div>
+      <h3 class="invite-sub">People who joined with your link <span class="badge" id="inviteCount">0</span></h3>
+      <ul class="invite-people" id="invitePeople"></ul>
+      <div class="field-msg" id="inviteMsg"></div>
+    </div>
+  </div>
+</div>
+
 <!-- ============ ADMIN PANEL ============ -->
 <div class="modal hidden" id="adminModal" role="dialog" aria-modal="true" aria-labelledby="adminTitle">
   <div class="modal-card">
@@ -588,7 +616,7 @@
     </div>
     <div class="hist-table-wrap">
       <table class="hist-table admin-table">
-        <thead><tr><th>Name</th><th>Email</th><th>Created</th><th>Last login</th><th>Email set up</th><th>Active jobs</th><th>Sent today</th><th>Active</th><th>Shared email</th><th></th></tr></thead>
+        <thead><tr><th>Name</th><th>Email</th><th>Invited by</th><th>Created</th><th>Last login</th><th>Email set up</th><th>Active jobs</th><th>Sent today</th><th>Active</th><th>Shared email</th><th></th></tr></thead>
         <tbody id="adminBody"></tbody>
       </table>
     </div>
@@ -605,13 +633,13 @@
 
 <div class="toasts" id="toasts"></div>
 
-<script src="js/config.js?v=2026.12.08-1059"></script>
-<script src="js/ui.js?v=2026.12.08-1059"></script>
-<script src="js/app.js?v=2026.12.08-1059"></script>
-<script src="js/template.js?v=2026.12.08-1059"></script>
-<script src="js/history.js?v=2026.12.08-1059"></script>
-<script src="js/lists.js?v=2026.12.08-1059"></script>
-<script src="js/account.js?v=2026.12.08-1059"></script>
-<script src="js/update.js?v=2026.12.08-1059"></script>
+<script src="js/config.js?v=2026.12.08-1104"></script>
+<script src="js/ui.js?v=2026.12.08-1104"></script>
+<script src="js/app.js?v=2026.12.08-1104"></script>
+<script src="js/template.js?v=2026.12.08-1104"></script>
+<script src="js/history.js?v=2026.12.08-1104"></script>
+<script src="js/lists.js?v=2026.12.08-1104"></script>
+<script src="js/account.js?v=2026.12.08-1104"></script>
+<script src="js/update.js?v=2026.12.08-1104"></script>
 </body>
 </html>

@@ -90,7 +90,37 @@ const findByEmail = (email) => {
 const publicUser = (user) => user && ({
   id: user.id, name: user.name, email: user.email, role: user.role || 'user', active: user.active !== false,
   createdAt: user.createdAt || null, lastLoginAt: user.lastLoginAt || null, allowDefault: !!user.allowDefault,
+  invitedBy: user.invitedBy || null,
 });
+
+// ---------- personal invite links ----------
+// Every account (the admin too) has its own invite code; whoever signs up with it is recorded as invited by them.
+// The admin's code lives in the admin's stored record (id 'admin').
+const INVITE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'; // no 0/O or 1/I mix-ups
+const newInviteCode = () => Array.from(crypto.randomBytes(10), (byte) => INVITE_ALPHABET[byte % INVITE_ALPHABET.length]).join('');
+const cleanInviteCode = (code) => String(code || '').trim().toUpperCase().replace(/[^A-Z0-9-]/g, '').slice(0, 40);
+
+async function inviteCodeFor(user) {
+  const record = user.id === ADMIN_ID ? { ...(db.get(db.C.USERS, ADMIN_ID) || { id: ADMIN_ID, createdAt: new Date().toISOString() }) } : user;
+  if (!record.inviteCode) {
+    record.inviteCode = newInviteCode();
+    await db.put(db.C.USERS, record);
+  }
+  return record.inviteCode;
+}
+// The active account that owns this personal code, or null.
+function findInviter(code) {
+  const wanted = cleanInviteCode(code);
+  if (!wanted) return null;
+  const owner = db.find(db.C.USERS, (user) => user.inviteCode === wanted)[0];
+  if (!owner) return null;
+  const inviter = getUser(owner.id);
+  return inviter && inviter.active !== false ? inviter : null;
+}
+// People who signed up with this user's link (newest first).
+const invitedBy = (uid) => db.find(db.C.USERS, (user) => user.invitedBy === uid)
+  .sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt)));
+const nameOf = (uid) => { const user = uid ? getUser(uid) : null; return user ? user.name || user.email : null; };
 
 async function touchLogin(user) {
   const record = user.id === ADMIN_ID ? { ...(db.get(db.C.USERS, ADMIN_ID) || { id: ADMIN_ID, createdAt: new Date().toISOString() }) } : user;
@@ -117,7 +147,7 @@ async function login(identifier, password) {
   return user;
 }
 
-async function register({ name, email, password }) {
+async function register({ name, email, password, invitedBy: inviterId = null }) {
   const cleanName = String(name || '').trim();
   const cleanEmail = normalizeEmail(email);
   if (cleanName.length < 2 || cleanName.length > 60) throw new Error('Enter your name (2–60 characters).');
@@ -128,6 +158,7 @@ async function register({ name, email, password }) {
   const user = {
     id: crypto.randomUUID(), name: cleanName, email: cleanEmail, passHash: hashPassword(password),
     role: 'user', active: true, allowDefault: false, createdAt: new Date().toISOString(), lastLoginAt: new Date().toISOString(),
+    invitedBy: inviterId, inviteCode: newInviteCode(),
   };
   await db.put(db.C.USERS, user);
   return user;
@@ -188,4 +219,5 @@ function userFromToken(token) {
 module.exports = {
   ADMIN_ID, APP_USER, PASSWORD_RULES, sameText, encrypt, decrypt,
   getUser, publicUser, login, register, changeOwnPassword, listUsers, makeToken, userFromToken,
+  inviteCodeFor, findInviter, invitedBy, nameOf, cleanInviteCode,
 };

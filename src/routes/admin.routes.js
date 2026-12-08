@@ -25,7 +25,10 @@ function withStats(users) {
     activeJobs.set(job.userId, (activeJobs.get(job.userId) || 0) + 1);
   }
   const summaries = mailer.summariesFor(users);
-  return users.map((user) => ({ ...auth.publicUser(user), ...summaries.get(user.id), activeJobs: activeJobs.get(user.id) || 0 }));
+  return users.map((user) => ({
+    ...auth.publicUser(user), ...summaries.get(user.id), activeJobs: activeJobs.get(user.id) || 0,
+    invitedByName: auth.nameOf(user.invitedBy),
+  }));
 }
 
 router.get('/users', (req, res) => {

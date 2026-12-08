@@ -20,6 +20,7 @@
   const MENU_ACTIONS = {
     settings: () => openSettings(),
     password: () => openPassword(),
+    invite: () => openInvite(),
     admin: () => openAdmin(),
     logout: () => ES().logout(),
   };
@@ -183,6 +184,52 @@
     });
   });
 
+  // ================= Invite friends (every user has their own link) =================
+  const inviteModal = $('#inviteModal');
+  let inviteLink = '';
+  const inviteMessage = () => {
+    const me = ES().getMe();
+    const from = me && me.user ? me.user.name : 'A friend';
+    return `${from} invited you to Email Scheduler – schedule emails and WhatsApp messages with attachments.\n\n`
+      + `Create your account here (the invite is already filled in):\n${inviteLink}`;
+  };
+  async function copyText(text, done) {
+    try {
+      await navigator.clipboard.writeText(text);
+    } catch {
+      const area = Object.assign(document.createElement('textarea'), { value: text }); // older phones
+      document.body.appendChild(area); area.select(); document.execCommand('copy'); area.remove();
+    }
+    ES().toast(done);
+  }
+  async function openInvite() {
+    openModal(inviteModal);
+    showFormMessage($('#inviteMsg'), '');
+    $('#inviteShare').classList.toggle('hidden', !navigator.share);
+    try {
+      const data = await ES().api('/api/invite');
+      inviteLink = `${location.origin}${location.pathname.replace(/[^/]*$/, '')}?invite=${encodeURIComponent(data.code)}`;
+      $('#inviteLink').value = inviteLink;
+      $('#inviteCount').textContent = data.people.length;
+      $('#invitePeople').innerHTML = data.people.length
+        ? data.people.map((person) => `<li><span class="avatar sm">${esc((person.name || '?').charAt(0).toUpperCase())}</span><b>${esc(person.name)}</b>`
+          + `<span class="muted small">joined ${esc(formatDate(person.createdAt))}${person.active ? '' : ' · inactive'}</span></li>`).join('')
+        : '<li class="muted small">Nobody has joined with your link yet.</li>';
+    } catch (err) {
+      $('#inviteLink').value = '';
+      showFormMessage($('#inviteMsg'), err.message);
+    }
+  }
+  $('#inviteCopy').addEventListener('click', () => inviteLink && copyText(inviteLink, 'Invite link copied.'));
+  $('#inviteCopyMsg').addEventListener('click', () => inviteLink && copyText(inviteMessage(), 'Invite message copied.'));
+  $('#inviteWhatsApp').addEventListener('click', () => {
+    if (inviteLink) window.open(`https://wa.me/?text=${encodeURIComponent(inviteMessage())}`, '_blank', 'noopener');
+  });
+  $('#inviteShare').addEventListener('click', () => {
+    if (inviteLink) navigator.share({ title: 'Email Scheduler invite', text: inviteMessage() }).catch(() => { /* closed */ });
+  });
+  $('#inviteLink').addEventListener('focus', (event) => event.target.select());
+
   // ================= Change password =================
   const passwordModal = $('#passwordModal');
   const passwordForm = $('#passwordForm');
@@ -241,14 +288,14 @@
   async function loadUsers() {
     const requestId = ++adminRequest; // ignore answers to older searches
     const query = new URLSearchParams({ search: adminState.search, status: adminState.status, page: String(adminState.page), pageSize: String(adminState.pageSize) });
-    $('#adminBody').innerHTML = `<tr><td colspan="10" class="empty">Loading…</td></tr>`;
+    $('#adminBody').innerHTML = `<tr><td colspan="11" class="empty">Loading…</td></tr>`;
     try {
       const data = await ES().api(`/api/admin/users?${query}`);
       if (requestId !== adminRequest) return;
       Object.assign(adminState, { page: data.page, pages: data.pages });
       renderUsers(data);
     } catch (err) {
-      if (requestId === adminRequest) $('#adminBody').innerHTML = `<tr><td colspan="10" class="empty">${esc(err.message)}</td></tr>`;
+      if (requestId === adminRequest) $('#adminBody').innerHTML = `<tr><td colspan="11" class="empty">${esc(err.message)}</td></tr>`;
     }
   }
 
@@ -262,13 +309,14 @@
     $('#adminPrev').disabled = data.page <= 1;
     $('#adminNext').disabled = data.page >= data.pages;
     if (!data.items.length) {
-      $('#adminBody').innerHTML = `<tr><td colspan="10" class="empty">${adminState.search || adminState.status !== 'all' ? 'No users match.' : 'No users have registered yet.'}</td></tr>`;
+      $('#adminBody').innerHTML = `<tr><td colspan="11" class="empty">${adminState.search || adminState.status !== 'all' ? 'No users match.' : 'No users have registered yet.'}</td></tr>`;
       return;
     }
     $('#adminBody').innerHTML = data.items.map((user) => `
       <tr class="${user.active ? '' : 'inactive'}">
         <td data-label="Name"><b>${esc(user.name)}</b></td>
         <td data-label="Email" class="break">${esc(user.email)}</td>
+        <td data-label="Invited by">${user.invitedByName ? esc(user.invitedByName) : '<span class="muted">–</span>'}</td>
         <td data-label="Created" class="nowrap">${esc(formatDate(user.createdAt))}</td>
         <td data-label="Last login" class="nowrap">${esc(formatDate(user.lastLoginAt))}</td>
         <td data-label="Email set up">${user.emailConfigured ? `<span class="ok-mark">${icon('check')}</span>` : `<span class="no-mark">${icon('x')}</span>`}</td>

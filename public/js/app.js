@@ -200,6 +200,8 @@
     if (problem) { window.UI.showFormMessage(messageEl, problem); return; }
     const ok = await submitAuth({ path: '/api/register', payload: { name, email, password, invite }, button: $('#registerBtn'), messageEl });
     if (ok) {
+      sessionStorage.removeItem(INVITE_KEY);
+      $('#rgInvitedBy').classList.add('hidden');
       ['#rgPass', '#rgPass2', '#rgInvite'].forEach((selector) => { $(selector).value = ''; });
       refreshRegisterRules();
     }
@@ -1132,7 +1134,39 @@
     resetForm(false);
     applyDraft(draft);
     if (token) await enterApp();
-    if (!me) showLogin();
+    if (!me) { showLogin(); openInviteFromLink(); } else sessionStorage.removeItem(INVITE_KEY);
+  }
+
+  // ================= Invite links (?invite=CODE) =================
+  // Opening someone's invite link shows the sign-up form with the code filled in and who sent it.
+  const INVITE_KEY = 'es_invite';
+  function inviteFromUrl() {
+    const params = new URLSearchParams(location.search);
+    const code = (params.get('invite') || '').trim().slice(0, 40);
+    if (code) {
+      sessionStorage.setItem(INVITE_KEY, code); // kept if the page is refreshed
+      params.delete('invite');
+      const rest = params.toString();
+      history.replaceState(null, '', location.pathname + (rest ? `?${rest}` : '') + location.hash);
+    }
+    return code || sessionStorage.getItem(INVITE_KEY) || '';
+  }
+  async function openInviteFromLink() {
+    const code = inviteFromUrl();
+    if (!code) return;
+    switchAuthTab('register');
+    $('#rgInvite').value = code;
+    const note = $('#rgInvitedBy');
+    note.classList.remove('hidden', 'bad');
+    note.textContent = 'Checking your invite…';
+    try {
+      const { inviter } = await api(`/api/invite/${encodeURIComponent(code)}`);
+      note.innerHTML = `${icon('users')}<span><b>${esc(inviter)}</b> invited you. Create your account below.</span>`;
+    } catch (err) {
+      note.classList.add('bad');
+      note.innerHTML = `${icon('alert')}<span>${esc(err.message)}</span>`;
+    }
+    setTimeout(() => $('#rgName').focus(), 60);
   }
   boot();
 })();

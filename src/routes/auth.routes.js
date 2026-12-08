@@ -11,7 +11,7 @@ const router = express.Router();
 // Public settings the login page needs.
 router.get('/config', (req, res) => {
   res.json({
-    authEnabled: true, registrationOpen: !!config.INVITE_CODE,
+    authEnabled: true, registrationOpen: true, // sign-up always needs a valid invite (shared code or someone's personal link)
     maxFiles: config.MAX_FILES, maxTotalMB: config.MAX_TOTAL_MB, maxRecipients: config.MAX_RECIPIENTS,
     maxTogether: config.MAX_TOGETHER, waMaxPerJob: config.WA_MAX_PER_JOB, waDailyLimit: wa.DAILY_LIMIT,
     waDefaultCountryCode: process.env.WA_DEFAULT_COUNTRY_CODE || '91',
@@ -30,12 +30,27 @@ router.post('/login', limits.login, async (req, res) => {
   }
 });
 
+// Who invited you: shown on the sign-up form opened from an invite link. Reveals only the inviter's name.
+router.get('/invite/:code', limits.inviteLookup, (req, res) => {
+  const inviter = auth.findInviter(req.params.code);
+  if (!inviter) return res.status(404).json({ error: 'This invite link is not valid any more. Ask for a new one.' });
+  res.json({ inviter: inviter.name || 'A user' });
+});
+
+// Which account an invite belongs to: someone's personal code, or the shared INVITE_CODE (counted as the admin's).
+function inviterIdFor(code) {
+  const inviter = auth.findInviter(code);
+  if (inviter) return inviter.id;
+  if (config.INVITE_CODE && auth.sameText(str(code, 100).trim(), config.INVITE_CODE)) return auth.ADMIN_ID;
+  return null;
+}
+
 router.post('/register', limits.register, async (req, res) => {
-  if (!config.INVITE_CODE) return res.status(403).json({ error: 'Registration is closed. Ask the admin for access.' });
   const b = req.body || {};
-  if (!auth.sameText(str(b.invite, 100).trim(), config.INVITE_CODE)) return res.status(403).json({ field: 'invite', error: 'Invalid invite code.' });
+  const inviterId = inviterIdFor(b.invite);
+  if (!inviterId) return res.status(403).json({ field: 'invite', error: 'Invalid invite code.' });
   try {
-    const user = await auth.register({ name: str(b.name, 100), email: str(b.email, 300), password: str(b.password, 300) });
+    const user = await auth.register({ name: str(b.name, 100), email: str(b.email, 300), password: str(b.password, 300), invitedBy: inviterId });
     res.status(201).json({ token: auth.makeToken(user), user: auth.publicUser(user) });
   } catch (e) {
     res.status(400).json({ error: e.message });

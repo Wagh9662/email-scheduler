@@ -573,3 +573,18 @@ body { background: radial-gradient(1200px 600px at 100% -10%, #eef0ff 0, transpa
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; transition: none !important; }
 }
+
+/* ---------- invite friends ---------- */
+.invited-note { display: flex; gap: 10px; align-items: flex-start; text-align: left; margin: 4px 0 6px; padding: 10px 12px; border-radius: 12px; font-size: 13px; background: var(--primary-soft); color: #3730a3; border: 1px solid #c7d2fe; }
+.invited-note .i { margin-top: 1px; color: var(--primary); }
+.invited-note.bad { background: var(--err-soft); color: #991b1b; border-color: #fecaca; }
+.invited-note.bad .i { color: var(--err); }
+.invite-link-row { display: flex; gap: 8px; }
+.invite-link-row .input { flex: 1; min-width: 0; font-family: ui-monospace, SFMono-Regular, Consolas, monospace; font-size: 12.5px; }
+.invite-share { display: flex; flex-wrap: wrap; gap: 8px; margin: 12px 0 4px; }
+.invite-sub { display: flex; align-items: center; gap: 8px; margin: 18px 0 8px; font-size: 14px; }
+.invite-people { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; max-height: 220px; overflow: auto; }
+.invite-people li { display: flex; align-items: center; gap: 10px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 10px; }
+.invite-people li .muted { margin-left: auto; }
+.avatar.sm { width: 26px; height: 26px; border-radius: 50%; display: grid; place-items: center; font-size: 12px; font-weight: 700; color: #fff; background: var(--grad); flex: none; }
+@media (max-width: 520px) { .invite-link-row { flex-direction: column; } .invite-share .btn { flex: 1; } }

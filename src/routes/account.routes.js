@@ -55,6 +55,17 @@ router.post('/settings/test', limits.smtpTest, async (req, res) => {
   }
 });
 
+// ---------- invite friends: this user's own link and the people who joined with it ----------
+router.get('/invite', async (req, res, next) => {
+  try {
+    const code = await auth.inviteCodeFor(req.user);
+    const people = auth.invitedBy(req.user.id).map((user) => ({ name: user.name, createdAt: user.createdAt, active: user.active !== false }));
+    res.json({ code, people });
+  } catch (error) {
+    next(error);
+  }
+});
+
 // ---------- password (own account only; the admin cannot change other people's passwords) ----------
 router.post('/account/password', limits.login, async (req, res) => {
   const body = req.body || {};
